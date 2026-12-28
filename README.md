@@ -32,7 +32,7 @@ Ollama 로컬 LLM과 egovframe-webflux-mcp-server(:9090)를 연결해 문서 기
 
 | 항목 | 버전 |
 | :--- | :--- |
-| JDK | 17 |
+| JDK | 17 (컴파일 기준), 21, 25 |
 | 표준프레임워크 실행환경 | 5.1.0 |
 | Spring Boot | 3.5.16 |
 | Spring AI | 1.1.8 |
@@ -154,7 +154,7 @@ mvn spring-boot:run
 
 ### 테스트
 
-`mvn test` 결과는 50개다. Spring 컨텍스트를 띄우지 않는 단위·슬라이스 테스트이므로 DB·Ollama·MCP 서버가 없어도 돌아간다.
+`mvn test`는 DB·Ollama·MCP 서버 없이 실행할 수 있다.
 
 > `@Mcp*` 핸들러를 추가·수정했다면 `EgovMcpClientEventHandlerTest` 를 함께 돌린다.
 > 핸들러 등록에 실패하면 예외 대신 기동 로그에 WARN 한 줄만 남으므로, 기능 테스트로는 걸리지 않는다.
