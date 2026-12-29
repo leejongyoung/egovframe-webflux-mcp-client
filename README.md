@@ -248,7 +248,7 @@ spring:
 
 각 서버의 도구 중 위험 작업으로 판별된 도구는 `restrictedAllowed = false`(기본값)인 경우 호출이 차단된다.
 
-- **판별 순서**: `readOnlyHint: true` 면 허용, `destructiveHint: true` 또는 `openWorldHint: true` 면 차단한다. 이 힌트로 정해지지 않으면 도구 이름에 write/create/delete/execute/send/deploy/ingest/drop 등이 들어 있는지로 판별한다. 도구 목록은 채팅 요청마다 새로 받아 판정하며, LLM 에 노출된 도구 이름(Spring AI 가 `-` 를 `_` 로 바꾸는 등 변환한 이름)으로 원본 정의를 찾지 못하면 위험 작업으로 보고 차단한다.
+- **판별 순서**: `readOnlyHint: true` 면 허용하고 `false` 면 위험 작업으로 분류한다. 출력 파일을 선택적으로 만드는 도구도 인자와 관계없이 같은 검사를 받는다. `readOnlyHint`가 없으면 `destructiveHint: true` 또는 `openWorldHint: true`인지 보고, 해당하지 않으면 이름의 write/create/delete/execute/send/deploy/ingest/drop 등으로 판별한다. 요청마다 새로 받은 도구 목록에서 LLM에 노출된 이름에 해당하는 원본을 찾지 못해도 위험 작업으로 분류한다. 서버의 힌트와 이름은 권한 격리를 보장하지 않으므로 신뢰할 수 있는 서버만 연결한다.
 - **사이드바 체크박스**: CONNECTED 상태인 서버 아래의 "위험 작업 허용" 체크박스로 켜고 끈다. 설정은 서버마다 하나이고 도구별로 따로 정하지 않는다. 이 설정과 연결·해제 상태는 대화 세션별이 아니라 앱 전체에 공통으로 적용된다(같은 앱에 접속한 모든 탭과 대화가 공유).
 - **차단 시 응답**: `"이 도구는 위험 작업으로 분류되어 차단되었습니다. 사용자가 직접 허용 설정을 켜야 하며, 당신은 이 작업을 다시 시도하거나 다른 방법으로 우회하지 마세요."`
   도구 호출 결과로 **LLM에게** 반환된다.
@@ -429,7 +429,7 @@ app:
 | 모델 배지가 `설치된 모델 없음` | Ollama 는 응답하지만 받아 둔 모델이 없음, 또는 다른 Ollama 를 보고 있음 | `ollama pull` 로 모델을 받은 뒤 화면 새로고침. 원격 Ollama 면 `OLLAMA_BASE_URL` 확인 |
 | 세션 선택 후 이력 미표시 | chatdb 연결 문제 | DB 상태 및 `spring_ai_chat_memory` 테이블 확인 |
 | stdio 서버 연결 실패 (Windows) | `npx`는 `.cmd` 스크립트라 직접 실행 불가 | `command: "cmd"`, `args: ["/c", "npx", ...]`로 설정 변경 |
-| 위험 작업 도구가 차단됨 | `restrictedAllowed = false` (기본값) | 사이드바의 해당 서버 "위험 작업 허용" 체크박스 활성화 |
+| 위험 작업 도구가 차단됨 | `restrictedAllowed = false` (기본값) | 서버의 모든 위험 도구와 모든 사용자가 영향을 받는다. 쓰기 범위를 확인할 수 없으면 허용하지 않는다. |
 | 서버를 껐는데 사이드바가 여전히 CONNECTED 로 표시됨 | 응답 확인은 채팅 요청 때만 일어남. 새로고침(↻)은 저장된 상태만 다시 읽음 | 채팅을 한 번 보내면 FAILED 로 바뀜. 바로 다시 연결하려면 [해제] 후 [연결] |
 
 ---
