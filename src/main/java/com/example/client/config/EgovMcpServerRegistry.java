@@ -231,8 +231,10 @@ public class EgovMcpServerRegistry {
         return result;
     }
 
+    public record ServerTool(String server, ToolCallback callback) {}
+
     /**
-     * 연결된 모든 서버의 도구 콜백 집합.
+     * 요청에서 지정한 서버의 도구 콜백 집합. 생략(null)한 경우에만 모든 서버를 포함한다.
      *
      * 각 클라이언트에 listTools() 를 먼저 호출해 응답하는지 확인한다.
      * 핑 실패 시 FAILED 처리 후 제외, 성공한 클라이언트만 콜백 제공.
@@ -243,10 +245,11 @@ public class EgovMcpServerRegistry {
      * 사용자가 채팅에서 "ingestDocument 로 이 문서 적재해줘" 처럼 위험 도구를 직접 지목해도 그 검사를 거친다.
      * 반면 앱이 `getClient(String)` 으로 직접 호출하는 경로는 그 검사를 거치지 않는다.
      */
-    public synchronized ToolCallback[] getToolCallbacks() {
-        List<McpAsyncClient> live = new ArrayList<>();
+    public synchronized List<ServerTool> getToolCallbacks(String selectedServer) {
+        List<ServerTool> all = new ArrayList<>();
         for (Entry<String, ServerRuntime> entry : runtimes.entrySet()) {
             String name = entry.getKey();
+            if (selectedServer != null && !selectedServer.equals(name)) continue;
             ServerRuntime runtime = entry.getValue();
             if (runtime.status != Status.CONNECTED || runtime.client == null) continue;
             try {
@@ -256,29 +259,22 @@ public class EgovMcpServerRegistry {
                 if (listed != null && listed.tools() != null) {
                     runtime.tools = listed.tools();
                 }
-                live.add(runtime.client);
             } catch (Exception e) {
                 log.warn("[MCP] '{}' 핑 실패 - FAILED 처리: {}", name, e.getMessage());
                 recordFailure(runtime, e, "서버 응답 없음: ");
                 cleanupRuntime(runtime);
+                continue;
             }
-        }
-        if (live.isEmpty()) return new ToolCallback[0];
 
-        // 응답한 클라이언트별로 콜백을 얻어 위험 작업 차단 검사로 감싼다
-        List<ToolCallback> all = new ArrayList<>();
-        for (Entry<String, ServerRuntime> entry : runtimes.entrySet()) {
-            ServerRuntime rt = entry.getValue();
-            if (!live.contains(rt.client)) continue;
             ToolCallback[] cbs = AsyncMcpToolCallbackProvider.builder()
-                    .mcpClients(List.of(rt.client))
+                    .mcpClients(List.of(runtime.client))
                     .build()
                     .getToolCallbacks();
             for (ToolCallback cb : cbs) {
-                all.add(wrapWithSafetyGuard(cb, rt));
+                all.add(new ServerTool(name, wrapWithSafetyGuard(cb, runtime)));
             }
         }
-        return all.toArray(new ToolCallback[0]);
+        return all;
     }
 
     /** 제한 작업 허용 여부 토글. */

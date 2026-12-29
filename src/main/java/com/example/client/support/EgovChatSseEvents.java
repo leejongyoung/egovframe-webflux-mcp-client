@@ -15,7 +15,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  *   data:{"text":"안녕하세요"}
  *
  *   event:status                                             도구 호출 상태
- *   data:{"type":"tool_calling","tool":"searchDocuments"}
+ *   data:{"type":"tool_calling","server":"rag-server","tool":"searchDocuments"}
  *
  * 이벤트를 만드는 곳이 셋이다. EgovChatServiceImpl(답변 텍스트·MCP 미연결 경고),
  * EgovChatController(세션 오류 안내), StatusEmittingToolCallback(도구 상태).
@@ -60,17 +60,19 @@ public final class EgovChatSseEvents {
      * 도구 호출 상태를 status 이벤트로 변환한다.
      *
      * @param type     tool_calling / tool_done / tool_error
+     * @param server 도구를 제공한 서버 이름
      * @param toolName 도구 이름
      */
-    public static ServerSentEvent<String> status(String type, String toolName) {
+    public static ServerSentEvent<String> status(String type, String server, String toolName) {
         try {
             String data = MAPPER.writeValueAsString(Map.of(
                     "type", type != null ? type : "",
+                    "server", server,
                     "tool", toolName != null ? toolName : ""));
             return ServerSentEvent.<String>builder().event("status").data(data).build();
         } catch (JsonProcessingException e) {
             return ServerSentEvent.<String>builder().event("status")
-                    .data("{\"type\":\"\",\"tool\":\"\"}").build();
+                    .data("{\"type\":\"\",\"server\":\"\",\"tool\":\"\"}").build();
         }
     }
 }

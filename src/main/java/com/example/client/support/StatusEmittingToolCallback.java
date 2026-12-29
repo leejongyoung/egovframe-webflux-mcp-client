@@ -16,10 +16,12 @@ import reactor.core.publisher.Sinks;
 public class StatusEmittingToolCallback implements ToolCallback {
 
     private final ToolCallback delegate;
+    private final String server;
     private final Sinks.Many<ServerSentEvent<String>> statusSink;
 
-    public StatusEmittingToolCallback(ToolCallback delegate, Sinks.Many<ServerSentEvent<String>> statusSink) {
+    public StatusEmittingToolCallback(ToolCallback delegate, String server, Sinks.Many<ServerSentEvent<String>> statusSink) {
         this.delegate = delegate;
+        this.server = server;
         this.statusSink = statusSink;
     }
 
@@ -44,6 +46,6 @@ public class StatusEmittingToolCallback implements ToolCallback {
     }
 
     private void emit(String type, String toolName) {
-        statusSink.tryEmitNext(EgovChatSseEvents.status(type, toolName));
+        statusSink.tryEmitNext(EgovChatSseEvents.status(type, server, toolName));
     }
 }
