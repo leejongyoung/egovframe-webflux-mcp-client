@@ -614,6 +614,14 @@
             border: 1px solid var(--gray-10);
         }
 
+        .reply-note {
+            display: block;
+            color: var(--gray-60);
+            font-size: 12px;
+            overflow-wrap: anywhere;
+        }
+        #stop-btn[hidden] { display: none; }
+
         .ai-message p { margin-bottom: 8px; }
         .ai-message p:last-child { margin-bottom: 0; }
         .ai-message ul, .ai-message ol { padding-left: 20px; margin-bottom: 8px; }
@@ -826,8 +834,13 @@
                                     <option value="">모델을 선택하세요...</option>
                                 </select>
                                 <span id="model-status" class="model-status"></span>
+                                <label for="tool-server">도구 범위</label>
+                                <select id="tool-server" class="krds-form-select"
+                                        onchange="updateRagAvailability(serverStatuses)">
+                                    <option value="">연결된 서버 전체</option>
+                                </select>
                                 <label class="rag-mode-toggle"
-                                       title="켜면 문서 검색을 먼저 수행합니다. 대화 중에도 켜고 끌 수 있습니다.">
+                                       title="문서를 먼저 검색하도록 모델에 요청합니다. 도구 범위를 제한하지 않습니다.">
                                     <input type="checkbox" id="rag-mode" checked>
                                     문서 기반으로 답하기
                                 </label>
@@ -841,6 +854,9 @@
                                 <input type="text" id="message-input" class="krds-input"
                                        placeholder="메시지를 입력하세요..." onkeydown="handleKeyPress(event)">
                                 <button id="send-btn" class="krds-btn primary medium" onclick="sendMessage()">전송</button>
+                                <button id="stop-btn" class="krds-btn medium" hidden
+                                        title="현재 대화의 응답 수신만 중지합니다. 서버 작업은 계속될 수 있습니다."
+                                        onclick="activeReplies.get(currentSessionId)?.stop()">수신 중지</button>
                             </div>
                         </div>
 
@@ -856,6 +872,8 @@
 
 <script>
     let currentSessionId = null;
+    const activeReplies = new Map();
+    let navigation = 0;
     let availableModels   = [];
     let selectedModel     = '';
 
@@ -871,18 +889,36 @@
        이 서버가 CONNECTED 여야 지시문을 받을 수 있고 searchDocuments 도구도 쓸 수 있다.
     */
     const RAG_SERVER_NAME = 'rag-server';
+    let serverStatuses = [];
+
+    function updateToolScope(servers) {
+        serverStatuses = servers;
+        const select = document.getElementById('tool-server');
+        const selected = select.value;
+        select.replaceChildren(new Option('연결된 서버 전체', ''));
+        for (const server of servers) {
+            const suffix = server.status === 'CONNECTED' ? '' : ' (미연결)';
+            select.add(new Option(server.name + suffix, server.name));
+        }
+        // 조회 실패 또는 연결 해제가 선택 범위를 전체로 넓히지 않게 한다.
+        if (selected && !servers.some(s => s.name === selected)) {
+            select.add(new Option(selected + ' (상태 미확인)', selected));
+        }
+        select.value = selected;
+        updateRagAvailability(servers);
+    }
 
     function loadServerStatuses() {
         fetch('/api/mcp/servers')
             .then(r => r.json())
             .then(servers => {
                 renderServerList(servers);
-                updateRagAvailability(servers);
+                updateToolScope(servers);
             })
             .catch(() => {
                 document.getElementById('mcp-servers-list').innerHTML =
                     '<div style="color:var(--danger-50);font-size:12px;">상태 조회 실패</div>';
-                updateRagAvailability([]);   // 상태를 모르면 켤 수 없게 둔다
+                updateToolScope([]);
             });
     }
 
@@ -907,7 +943,9 @@
     function updateRagAvailability(servers) {
         const box   = document.getElementById('rag-mode');
         const label = box.closest('.rag-mode-toggle');
-        const ready = (servers || []).some(
+        const scope = document.getElementById('tool-server').value;
+        const excluded = scope && scope !== RAG_SERVER_NAME;
+        const ready = !excluded && (servers || []).some(
                 s => s.name === RAG_SERVER_NAME && s.status === 'CONNECTED');
 
         box.disabled = !ready;
@@ -916,8 +954,10 @@
         // 인증 때문에 막힌 경우에는 [연결] 을 누르라고 안내하면 안 된다. 눌러도 계속 실패한다.
         const authBlocked = (servers || []).some(
                 s => s.name === RAG_SERVER_NAME && s.authFailed);
-        label.title = ready
-            ? '켜면 문서 검색을 먼저 수행합니다. 대화 중에도 켜고 끌 수 있습니다.'
+        label.title = excluded
+            ? '선택한 도구 범위에 문서 서버가 없습니다.'
+            : ready
+            ? '문서를 먼저 검색하도록 모델에 요청합니다. 끄더라도 문서 도구는 제공됩니다.'
             : authBlocked
             ? `'${RAG_SERVER_NAME}' 인증 실패 - 서버와 클라이언트의 MCP_API_KEY 를 같은 값으로 설정한 뒤 재기동하세요.`
             : `'${RAG_SERVER_NAME}' 서버가 연결되어야 사용할 수 있습니다. 사이드바에서 연결하세요.`;
@@ -1134,6 +1174,8 @@
     function updateInputState() {
         const input   = document.getElementById('message-input');
         const sendBtn = document.getElementById('send-btn');
+        const sending = activeReplies.has(currentSessionId);
+        document.getElementById('stop-btn').hidden = !sending;
 
         // 백엔드가 없으면 세션이 있어도 보낼 수 없다. 사유는 상단 모델 상태 배지에 있다.
         if (!chatBackendReady) {
@@ -1150,8 +1192,7 @@
         } else {
             input.disabled     = false;
             input.placeholder  = "메시지를 입력하세요...";
-            // 전송 중이 아닐 때만 활성화 (sendMessage 가 비활성화한 상태 유지)
-            if (!input.dataset.sending) sendBtn.disabled = false;
+            sendBtn.disabled = sending || !!document.getElementById('chat-container').dataset.loading;
         }
     }
 
@@ -1188,7 +1229,7 @@
             text     = (toolName || '도구') + ' 호출 중...';
             dotClass = 'tool-calling';
         } else if (type === 'tool_done') {
-            text     = (toolName || '도구') + ' 완료, 답변 생성 중...';
+            text     = (toolName || '도구') + ' 요청 종료, 답변 생성 중...';
             dotClass = '';
         } else if (type === 'tool_error') {
             text     = (toolName || '도구') + ' 오류 발생';
@@ -1207,11 +1248,9 @@
     function sendMessage() {
         const input   = document.getElementById('message-input');
         const message = input.value.trim();
-        const sendBtn = document.getElementById('send-btn');
-        if (!message) return;
-
-        sendBtn.disabled    = true;
-        input.dataset.sending = '1';
+        if (!message || document.getElementById('send-btn').disabled) return;
+        const sessionId = currentSessionId;
+        const container = document.getElementById('chat-container');
         addMessage(message, true);
         input.value = '';
 
@@ -1220,13 +1259,15 @@
         // 항상 generic "응답 생성 중..."으로 시작
         // status 이벤트가 실제로 오면 그때 업데이트, 안 오면 그대로 유지
         aiDiv.innerHTML = buildStatusHtml('thinking');
-        document.getElementById('chat-container').appendChild(aiDiv);
-        document.getElementById('chat-container').scrollTop =
-            document.getElementById('chat-container').scrollHeight;
+        container.appendChild(aiDiv);
+        container.scrollTop = container.scrollHeight;
 
         const params = new URLSearchParams();
         params.append('message', message);
-        if (currentSessionId) params.append('sessionId', currentSessionId);
+        params.append('sessionId', sessionId);
+        const scope = document.getElementById('tool-server').value;
+        if (scope) params.append('toolServer', scope);
+        const requestedTools = new Set();
         const model = getSelectedModel();
         if (model) params.append('model', model);
         // 체크 상태는 서버가 끊겨도 그대로 둔다(재연결 시 복원하려고). 그래서 disabled 를 함께 본다.
@@ -1237,10 +1278,15 @@
 
         const eventSource = new EventSource(`/api/chat/simple/stream?${params.toString()}`);
         let fullResponse  = '';
+        let hasAnswer = false;
+        const reply = { container, stop: () => finish(true) };
+        activeReplies.set(sessionId, reply);
+        updateInputState();
 
         // event:token 은 LLM 텍스트 청크 (JSON 으로 감쌈: {"text":"..."})
         // SSE data: 필드는 선행 공백을 제거하므로 JSON 안에 담아 공백 보존
         eventSource.addEventListener('token', function(event) {
+            if (activeReplies.get(sessionId) !== reply) return;
             let chunk;
             try {
                 const obj = JSON.parse(event.data);
@@ -1255,13 +1301,15 @@
             // 도구 호출 중간에 텍스트 없는 빈 청크가 오면 상태 표시가 지워지는 문제 방지
             if (!chunk) return;
 
+            const isWarning = !fullResponse && chunk.includes('MCP 서버 미연결');
+            if (!isWarning && chunk.trim()) hasAnswer = true;
             fullResponse += chunk;
             try {
                 const rendered = DOMPurify.sanitize(marked.parse(fullResponse));
                 // 'MCP 서버 미연결' 이 들어 있는 첫 청크는 경고 접두사다. 뒤에 본문이
                 // 이어지므로 스피너를 남겨 둔다. 문구는 EgovChatServiceImpl 이 넣는다.
                 // 해당 부분을 고치면 이 조건도 함께 고칠 것.
-                if (chunk.includes('MCP 서버 미연결') && fullResponse.length === chunk.length) {
+                if (isWarning) {
                     aiDiv.innerHTML = rendered + ' ' + buildStatusHtml('thinking');
                     loadServerStatuses();
                 } else {
@@ -1270,22 +1318,18 @@
             } catch (e) {
                 aiDiv.innerText = fullResponse;
             }
-            document.getElementById('chat-container').scrollTop =
-                document.getElementById('chat-container').scrollHeight;
+            container.scrollTop = container.scrollHeight;
         });
 
-        // event:status 는 도구 호출 상태 (tool_calling / tool_done / tool_error + 도구명)
-        //
-        // 본문이 뜬 뒤에는 버린다. buildStatusHtml 이 aiDiv.innerHTML 을 전부
-        // 덮어써서 떠 있는 답변이 지워지기 때문이다. 그래서 답변 중간에 도구를 다시
-        // 호출해도 상태는 표시되지 않는다.
+        // 본문이 시작된 뒤에도 요청은 기록하되 진행 표시로 본문을 덮지 않는다.
         eventSource.addEventListener('status', function(event) {
-            if (fullResponse) return;
+            if (activeReplies.get(sessionId) !== reply) return;
             try {
                 const s = JSON.parse(event.data);
+                if (s.tool && s.server) requestedTools.add(`${s.server} / ${s.tool}`);
+                if (fullResponse) return;
                 aiDiv.innerHTML = buildStatusHtml(s.type, s.tool);
-                document.getElementById('chat-container').scrollTop =
-                    document.getElementById('chat-container').scrollHeight;
+                container.scrollTop = container.scrollHeight;
             } catch (e) { /* ignore */ }
         });
 
@@ -1293,15 +1337,34 @@
         // (서버가 연결을 닫으면) 불린다. 그래서 여기가 응답 종료 처리 자리다.
         // close() 를 빼면 자동 재접속으로 같은 요청이 다시 들어간다.
         // 정상 종료와 오류는 fullResponse 유무로 가른다.
-        eventSource.onerror = function() {
+        eventSource.onerror = () => finish(false);
+        function finish(stopped) {
+            if (activeReplies.get(sessionId) !== reply) return;
+            activeReplies.delete(sessionId);
             eventSource.close();
-            if (!fullResponse) {
-                aiDiv.innerHTML =
-                    '<div style="color:var(--danger-50);font-style:italic;">응답 생성 중 오류가 발생했습니다.</div>';
+            aiDiv.querySelector('.ai-status-indicator')?.remove();
+            if (stopped) {
+                const notice = document.createElement('span');
+                notice.className = 'reply-note';
+                notice.textContent = '수신이 중지됐습니다. 서버 작업은 계속될 수 있습니다.';
+                aiDiv.appendChild(notice);
+            } else if (!hasAnswer) {
+                aiDiv.insertAdjacentHTML('beforeend',
+                    '<div style="color:var(--danger-50);font-style:italic;">답변을 받지 못했습니다. 다시 시도해 주세요.</div>');
             }
-            delete input.dataset.sending;
-            updateInputState();
-            if (fullResponse) loadSessions();
+            if (requestedTools.size || scope) {
+                const note = document.createElement('span');
+                note.className = 'reply-note';
+                note.textContent = requestedTools.size
+                    ? '모델이 요청한 도구: ' + [...requestedTools].join(', ')
+                    : `${scope} · 도구 요청 기록 없음`;
+                aiDiv.appendChild(note);
+            }
+            if (currentSessionId === sessionId) {
+                updateInputState();
+                container.scrollTop = container.scrollHeight;
+            }
+            loadSessions();
 
             // 응답이 끝날 때마다 서버 상태를 다시 조회한다.
             // 이 채팅 요청을 시작할 때 getToolCallbacks() 가 연결된 MCP 서버마다 listTools()
@@ -1311,23 +1374,34 @@
             // 위쪽 'MCP 서버 미연결' 분기에도 같은 호출이 있지만, 그 경고는 도구가 하나도
             // 없을 때만 뜬다. 다른 서버가 연결돼 있으면 경고가 없어 갱신되지 않는다.
             loadServerStatuses();
-        };
+        }
     }
 
     // 세션 관리
 
+    // 진행 중인 대화의 DOM은 해당 요청이 소유한다. 화면 전환은 수신 중지가 아니다.
+    function showConversation(sessionId, title) {
+        const old = document.getElementById('chat-container');
+        const container = activeReplies.get(sessionId)?.container ?? old.cloneNode(false);
+        if (old !== container) old.replaceWith(container);
+        delete container.dataset.loading;
+        currentSessionId = sessionId;
+        setCurrentTitle(title);
+        updateTitleEditBtn();
+        updateInputState();
+        container.scrollTop = container.scrollHeight;
+        return container;
+    }
+
     function createNewSession() {
+        const request = ++navigation;
         fetch('/api/chat/sessions', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' }
         })
         .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
         .then(data => {
-            currentSessionId = data.sessionId;
-            setCurrentTitle(data.title);
-            updateTitleEditBtn();
-            updateInputState();
-            document.getElementById('chat-container').innerHTML = '';
+            if (navigation === request) showConversation(data.sessionId, data.title);
             loadSessions();
         })
         .catch(e => alert('새 세션 생성 실패: ' + e.message));
@@ -1368,41 +1442,41 @@
     }
 
     function loadSession(sessionId) {
-        currentSessionId = sessionId;
-        updateTitleEditBtn();
-        updateInputState();
-        fetch(`/api/chat/sessions/${sessionId}`)
-            .then(r => r.json())
-            .then(s => {
-                setCurrentTitle(s.title);
-                document.getElementById('chat-container').innerHTML = '';
-                loadSessionMessages(sessionId);
-            });
+        ++navigation;
+        const title = document.getElementById(`st-${sessionId}`)?.textContent || '채팅';
+        const container = showConversation(sessionId, title);
         loadSessions();
-    }
+        if (activeReplies.has(sessionId)) return;
 
-    function loadSessionMessages(sessionId) {
+        container.dataset.loading = '1';
+        updateInputState();
         fetch(`/api/chat/sessions/${sessionId}/messages`)
-            .then(r => r.json())
+            .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
             .then(messages => {
-                const container = document.getElementById('chat-container');
-                container.innerHTML = '';
+                if (!container.isConnected) return;
                 messages.forEach(m => addMessage(m.content, m.messageType === 'USER'));
+            })
+            .catch(() => {
+                if (container.isConnected) container.textContent = '이력을 불러오지 못했습니다. 대화를 다시 선택하세요.';
+            })
+            .finally(() => {
+                delete container.dataset.loading;
+                if (container.isConnected) updateInputState();
             });
     }
 
     function deleteSession(sessionId, event) {
         event.stopPropagation();
+        if (activeReplies.has(sessionId)) {
+            alert('응답 중인 대화입니다. 수신을 중지하거나 응답이 끝난 뒤 삭제하세요.');
+            return;
+        }
         if (!confirm('이 세션을 삭제하시겠습니까?')) return;
         fetch(`/api/chat/sessions/${sessionId}`, { method: 'DELETE' })
             .then(r => {
                 if (!r.ok) throw new Error('삭제 실패');
                 if (currentSessionId === sessionId) {
-                    document.getElementById('chat-container').innerHTML = '';
-                    setCurrentTitle('새 채팅');
-                    currentSessionId = null;
-                    updateTitleEditBtn();
-                    updateInputState();
+                    showConversation(null, '새 채팅');
                 }
                 loadSessions();
             })

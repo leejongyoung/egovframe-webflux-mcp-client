@@ -31,7 +31,7 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class EgovRagPromptProvider {
 
-    private static final String SERVER_NAME = "rag-server";
+    public static final String SERVER_NAME = "rag-server";
     private static final String PROMPT_NAME = "rag_assistant";
 
     private final EgovMcpServerRegistry mcpServerRegistry;

@@ -1,7 +1,7 @@
 package com.example.client.service.impl;
 
 import java.time.Duration;
-import java.util.Arrays;
+import java.util.List;
 
 import org.egovframe.rte.fdl.cmmn.EgovAbstractServiceImpl;
 
@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 
 import com.example.client.config.EgovMcpServerRegistry;
 import com.example.client.service.EgovChatService;
+import com.example.client.service.EgovChatSessionService;
 import com.example.client.support.EgovChatSseEvents;
 import com.example.client.support.EgovRagGuidanceAdvisor;
 import com.example.client.support.EgovRagPromptProvider;
@@ -36,6 +37,7 @@ import reactor.util.retry.Retry;
 public class EgovChatServiceImpl extends EgovAbstractServiceImpl implements EgovChatService {
 
     private final ChatClient chatClient;
+    private final EgovChatSessionService chatSessionService;
     private final MessageChatMemoryAdvisor messageChatMemoryAdvisor;
     private final EgovMcpServerRegistry mcpServerRegistry;
     private final EgovRagPromptProvider ragPromptProvider;
@@ -52,7 +54,7 @@ public class EgovChatServiceImpl extends EgovAbstractServiceImpl implements Egov
      */
     @Override
     public Flux<ServerSentEvent<String>> streamSimpleResponse(
-            String message, String model, String sessionId, boolean ragMode) {
+            String message, String model, String sessionId, boolean ragMode, String toolServer) {
 
         // 질문 본문은 로그에 남기지 않는다. 개인정보나 내부 정보가 들어 있을 수 있어 길이만 남긴다.
         log.info("일반 스트리밍 질의 - 질문 {}자, 모델: {}, RAG모드: {}, 세션: {}",
@@ -64,19 +66,29 @@ public class EgovChatServiceImpl extends EgovAbstractServiceImpl implements Egov
         // StatusEmittingToolCallback 이 완성된 이벤트를 넣으므로 여기서는 변환 없이 그대로 병합한다.
         Sinks.Many<ServerSentEvent<String>> statusSink = Sinks.many().unicast().onBackpressureBuffer();
 
-        return Mono.fromCallable(() -> mcpServerRegistry.getToolCallbacks())
+        return Mono.fromCallable(() -> mcpServerRegistry.getToolCallbacks(toolServer))
                 .subscribeOn(Schedulers.boundedElastic())
                 .retryWhen(Retry.fixedDelay(1, Duration.ofSeconds(2))
                         .filter(EgovChatServiceImpl::isSessionError)
                         .doBeforeRetry(s -> log.warn("일반: MCP 세션 만료 감지 - 재연결 후 재시도")))
                 .onErrorResume(e -> {
                     log.warn("일반: 도구 콜백 획득 실패 - 도구 없이 진행: {}", e.getMessage());
-                    return Mono.just(new ToolCallback[0]);
+                    return Mono.just(List.of());
                 })
                 .flatMapMany(callbacks -> {
-                    // 도구 호출 전후 상태 이벤트를 statusSink 에 넣도록 감싼다
-                    ToolCallback[] wrapped = Arrays.stream(callbacks)
-                            .map(cb -> (ToolCallback) new StatusEmittingToolCallback(cb, statusSink))
+                    if (toolServer != null && callbacks.isEmpty()) {
+                        return Flux.just(EgovChatSseEvents.token(
+                                "선택한 서버의 도구를 사용할 수 없습니다. 연결 상태와 도구 목록을 확인하세요."));
+                    }
+                    // 선택한 서버를 쓸 수 없어 거절된 질문은 대화 제목과 최근 시각을 바꾸지 않는다.
+                    if (chatSessionService.getSessionMessages(sessionId).isEmpty()) {
+                        chatSessionService.updateSessionTitle(sessionId, chatSessionService.generateSessionTitle(message));
+                    } else {
+                        chatSessionService.updateLastMessageTime(sessionId);
+                    }
+
+                    ToolCallback[] wrapped = callbacks.stream()
+                            .map(tool -> new StatusEmittingToolCallback(tool.callback(), tool.server(), statusSink))
                             .toArray(ToolCallback[]::new);
 
                     ChatClientRequestSpec requestSpec = chatClient.prompt()
@@ -87,7 +99,7 @@ public class EgovChatServiceImpl extends EgovAbstractServiceImpl implements Egov
                     // RAG 지시문은 어드바이저가 붙인다. 여기서 .user(...) 에 섞지 않는 이유는
                     // 이력에 저장되는 메시지에 지시문이 섞이지 않게 하기 위해서다.
                     // 자세한 근거는 EgovRagGuidanceAdvisor Javadoc 참조.
-                    if (ragMode) {
+                    if (ragMode && (toolServer == null || EgovRagPromptProvider.SERVER_NAME.equals(toolServer))) {
                         String guidance = ragPromptProvider.guidanceText();
                         if (guidance != null) {
                             requestSpec = requestSpec.advisors(new EgovRagGuidanceAdvisor(guidance));

@@ -17,6 +17,8 @@ public interface EgovChatService {
      *
      * @param ragMode true 면 시스템 프롬프트에 문서 검색 지시를 덧붙인다.
      *                소형 로컬 모델은 이 지시가 없으면 도구를 호출하지 않는 현상이 있어 추가했다.
+     * @param toolServer 이 요청에 도구를 제공할 서버 이름. null이면 전체.
      */
-    Flux<ServerSentEvent<String>> streamSimpleResponse(String message, String model, String sessionId, boolean ragMode);
+    Flux<ServerSentEvent<String>> streamSimpleResponse(
+            String message, String model, String sessionId, boolean ragMode, String toolServer);
 }
