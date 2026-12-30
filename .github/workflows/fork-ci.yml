@@ -32,4 +32,4 @@ jobs:
           distribution: temurin
           java-version: ${{ matrix.java }}
           cache: maven
-      - run: mvn -B -ntp test
+      - run: mvn -B -ntp verify -DfailIfNoTests=true
