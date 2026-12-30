@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [work]
   push:
-    branches: [work]
+    branches: [work, feat/spring7-boot4-compat]
 
 permissions:
   contents: read
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Verify (JDK ${{ matrix.java }})
+    name: Verify (JDK ${{ matrix.java }}, Boot ${{ matrix.stack.boot }}, AI ${{ matrix.stack.ai }})
     if: github.repository == 'leejongyoung/egovframe-webflux-mcp-client'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -23,6 +23,9 @@ jobs:
       fail-fast: false
       matrix:
         java: [17, 21, 25]
+        stack:
+          - { boot: '4.1.4', ai: '2.0.4' }
+          - { boot: '4.2.1', ai: '2.1.1' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,4 +35,13 @@ jobs:
           distribution: temurin
           java-version: ${{ matrix.java }}
           cache: maven
-      - run: mvn -B -ntp test
+      - name: Select Spring Boot parent and Spring AI BOM
+        env:
+          BOOT: ${{ matrix.stack.boot }}
+          AI: ${{ matrix.stack.ai }}
+        run: |
+          sed -i -e "/<parent>/,/<\\/parent>/s|<version>4\\.1\\.4</version>|<version>$BOOT</version>|" \
+                 -e "s|<spring-ai.version>2\\.0\\.4</spring-ai.version>|<spring-ai.version>$AI</spring-ai.version>|" pom.xml
+          sed -n '/<parent>/,/<\/parent>/p' pom.xml | grep -F "<version>$BOOT</version>"
+          grep -F "<spring-ai.version>$AI</spring-ai.version>" pom.xml
+      - run: mvn -B -ntp -DfailIfNoTests=true verify

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import com.example.client.support.EgovIngestProgressRegistry.ProgressEvent;
 
 import io.modelcontextprotocol.spec.McpSchema;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * EgovIngestProgressRegistry 단위 테스트.
@@ -24,6 +25,7 @@ class EgovIngestProgressRegistryTest {
     private final EgovIngestProgressRegistry registry = new EgovIngestProgressRegistry();
 
     private static final Duration TIMEOUT = Duration.ofSeconds(2);
+    private static final JsonMapper JSON = new JsonMapper();
 
     // jobId 검증
 
@@ -81,8 +83,10 @@ class EgovIngestProgressRegistryTest {
     @Test
     @DisplayName("progressToken 이 없는 알림은 버린다")
     void dropsNullToken() {
-        McpSchema.ProgressNotification noToken =
-                new McpSchema.ProgressNotification(null, 1d, 4d, "텍스트 추출 완료", null);
+        // SDK 2 생성자는 null을 거부하므로 서버에서 받은 JSON의 역직렬화부터 검사합니다.
+        var noToken = JSON.readValue("""
+                {"progressToken":null,"progress":1,"total":4,"message":"텍스트 추출 완료"}
+                """, McpSchema.ProgressNotification.class);
         assertThat(registry.emit(noToken)).isFalse();
     }
 
@@ -149,7 +153,9 @@ class EgovIngestProgressRegistryTest {
     @DisplayName("progress 가 null 이면 0 으로 채운다 - UI 계산이 깨지지 않게")
     void defaultsNullProgressToZero() {
         registry.register("job-5");
-        registry.emit(new McpSchema.ProgressNotification("job-5", null, 4d, "시작", null));
+        registry.emit(JSON.readValue("""
+                {"progressToken":"job-5","progress":null,"total":4,"message":"시작"}
+                """, McpSchema.ProgressNotification.class));
         registry.complete("job-5");
 
         List<ProgressEvent> events = registry.subscribe("job-5").collectList().block(TIMEOUT);

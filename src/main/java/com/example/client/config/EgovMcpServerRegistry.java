@@ -9,13 +9,14 @@ import java.util.Map;
 import java.util.Map.Entry;
 
 import com.example.client.dto.ServerStatusDto;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 import io.modelcontextprotocol.client.McpAsyncClient;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.transport.ServerParameters;
 import io.modelcontextprotocol.client.transport.StdioClientTransport;
-import io.modelcontextprotocol.client.transport.WebClientStreamableHttpTransport;
-import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper;
+import org.springframework.ai.mcp.client.webflux.transport.WebClientStreamableHttpTransport;
+import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.netty.channel.ChannelOption;
@@ -32,6 +33,7 @@ import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 import reactor.netty.http.client.HttpClient;
 
 /**
@@ -107,7 +109,7 @@ public class EgovMcpServerRegistry {
     private final Map<String, ServerRuntime> runtimes = new LinkedHashMap<>();
 
     private final ObjectProvider<WebClient.Builder> webClientBuilderProvider;
-    private final ObjectMapper objectMapper;
+    private final JacksonMcpJsonMapper jsonMapper;
     private final ClientMcpAsyncHandlersRegistry handlerRegistry;
     private final long requestTimeoutMs;
     private final String clientId;
@@ -117,14 +119,14 @@ public class EgovMcpServerRegistry {
             McpStreamableHttpClientProperties httpProperties,
             McpStdioClientProperties stdioProperties,
             ObjectProvider<WebClient.Builder> webClientBuilderProvider,
-            ObjectMapper objectMapper,
+            JsonMapper jsonMapper,
             ClientMcpAsyncHandlersRegistry handlerRegistry,
             long requestTimeoutMs,
             String clientId,
             String mcpApiKey) {
 
         this.webClientBuilderProvider = webClientBuilderProvider;
-        this.objectMapper = objectMapper;
+        this.jsonMapper = new JacksonMcpJsonMapper(jsonMapper);
         this.handlerRegistry = handlerRegistry;
         this.requestTimeoutMs = requestTimeoutMs;
         this.clientId = clientId;
@@ -388,7 +390,7 @@ public class EgovMcpServerRegistry {
 
         var transport = WebClientStreamableHttpTransport.builder(builder)
                 .endpoint(endpoint)
-                .jsonMapper(new JacksonMcpJsonMapper(objectMapper))
+                .jsonMapper(jsonMapper)
                 .build();
 
         return wireAndBuild(name, McpClient.async(transport));
@@ -408,7 +410,7 @@ public class EgovMcpServerRegistry {
         // 변환은 Spring AI 가 해 준다. command/args/env 를 직접 만들던 코드를 대체한 것.
         ServerParameters params = config.stdioParams.toServerParameters();
 
-        var transport = new StdioClientTransport(params, new JacksonMcpJsonMapper(objectMapper));
+        var transport = new StdioClientTransport(params, jsonMapper);
         // 서버가 응답하지 않는 경우 stderr 로 확인할 수 있다.
         transport.setStdErrorHandler(line -> {
             log.warn("[MCP-stdio][{}] stderr: {}", name, line);
@@ -562,11 +564,10 @@ public class EgovMcpServerRegistry {
         runtime.status = Status.FAILED;
         String detail = null;
         for (Throwable c = error; c != null; c = c.getCause()) {
-            if (c instanceof McpError mcpError
-                    && mcpError.getJsonRpcError() != null
-                    && mcpError.getJsonRpcError().code() == ERROR_CODE_UNAUTHORIZED) {
+            String reason = authenticationFailure(c);
+            if (reason != null) {
                 runtime.authFailed = true;
-                runtime.lastError = mcpError.getJsonRpcError().message();
+                runtime.lastError = reason;
                 return;
             }
             if (c.getMessage() != null && !c.getMessage().isBlank()) {
@@ -581,6 +582,27 @@ public class EgovMcpServerRegistry {
         }
 
         runtime.lastError = prefix != null ? prefix + message : message;
+    }
+
+    private String authenticationFailure(Throwable cause) {
+        if (cause instanceof McpError error && error.getJsonRpcError().code() == ERROR_CODE_UNAUTHORIZED) {
+            return error.getJsonRpcError().message();
+        }
+        // 서버 필터가 요청 ID를 읽기 전에 거부하면 id:null입니다. SDK 2는 이 응답을
+        // McpError로 변환하지 않으므로 원본 403에서 같은 JSON-RPC 오류 코드만 확인합니다.
+        if (cause instanceof WebClientResponseException.Forbidden forbidden) {
+            try {
+                var response = jsonMapper.getJsonMapper().readTree(forbidden.getResponseBodyAsByteArray());
+                var error = response.path("error");
+                if (McpSchema.JSONRPC_VERSION.equals(response.path("jsonrpc").asString(""))
+                        && error.path("code").asInt(0) == ERROR_CODE_UNAUTHORIZED) {
+                    return error.path("message").asString(null);
+                }
+            } catch (JacksonException ignored) {
+                // 평문 403은 인증 실패로 분류하지 않습니다.
+            }
+        }
+        return null;
     }
 
     private ServerStatusDto toDto(String name, ServerConfig config, ServerRuntime runtime) {

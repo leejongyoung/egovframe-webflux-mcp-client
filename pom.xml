@@ -3,9 +3,9 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<parent>
-		<groupId>org.egovframe.boot</groupId>
-		<artifactId>egovframe-boot-starter-parent</artifactId>
-		<version>5.1.0</version>
+		<groupId>org.springframework.boot</groupId>
+		<artifactId>spring-boot-starter-parent</artifactId>
+		<version>4.1.4</version>
 		<relativePath/>
 	</parent>
 	<groupId>com.example</groupId>
@@ -16,18 +16,14 @@
 
 	<properties>
 		<java.version>17</java.version>
+		<maven.compiler.release>17</maven.compiler.release>
+		<spring-ai.version>2.0.4</spring-ai.version>
 	</properties>
 
 	<repositories>
 		<repository>
-			<id>mvn2s</id>
-			<url>https://repo1.maven.org/maven2/</url>
-			<releases>
-				<enabled>true</enabled>
-			</releases>
-			<snapshots>
-				<enabled>true</enabled>
-			</snapshots>
+			<id>central</id>
+			<url>https://repo.maven.apache.org/maven2/</url>
 		</repository>
 		<repository>
 			<id>egovframe2</id>
@@ -41,23 +37,57 @@
 		</repository>
 	</repositories>
 
+	<dependencyManagement>
+		<dependencies>
+			<dependency>
+				<groupId>org.springframework.ai</groupId>
+				<artifactId>spring-ai-bom</artifactId>
+				<version>${spring-ai.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+			<!-- eGovFrame 공통 모듈의 Log4j2와 Logback을 함께 로드하지 않습니다. -->
+			<dependency>
+				<groupId>org.springframework.boot</groupId>
+				<artifactId>spring-boot-starter</artifactId>
+				<version>${project.parent.version}</version>
+				<exclusions>
+					<exclusion>
+						<groupId>org.springframework.boot</groupId>
+						<artifactId>spring-boot-starter-logging</artifactId>
+					</exclusion>
+				</exclusions>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
+
 	<dependencies>
 		<!-- eGovFrame Common (EgovAbstractServiceImpl) -->
 		<dependency>
 			<groupId>org.egovframe.rte</groupId>
 			<artifactId>egovframe-rte-fdl-cmmn</artifactId>
+			<version>5.1.0</version>
+			<exclusions>
+				<!-- Framework 7의 Commons Logging과 동일한 클래스를 제공하는 브리지를 제외합니다. -->
+				<exclusion>
+					<groupId>org.slf4j</groupId>
+					<artifactId>jcl-over-slf4j</artifactId>
+				</exclusion>
+			</exclusions>
 		</dependency>
 
 		<!-- Spring Boot WebFlux -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
-			 <artifactId>spring-boot-starter-webflux</artifactId>
-			<exclusions>
-				<exclusion>
-					<groupId>org.springframework.boot</groupId>
-					<artifactId>spring-boot-starter-logging</artifactId>
-				</exclusion>
-			</exclusions>
+			<artifactId>spring-boot-starter-webflux</artifactId>
+		</dependency>
+
+		<!-- Reactor Netty가 기본 제공하는 macOS x86_64 외에 Apple Silicon도 포함합니다. -->
+		<dependency>
+			<groupId>io.netty</groupId>
+			<artifactId>netty-resolver-dns-native-macos</artifactId>
+			<classifier>osx-aarch_64</classifier>
+			<scope>runtime</scope>
 		</dependency>
 
 		<!-- Spring AI MCP Client -->
@@ -82,24 +112,12 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-thymeleaf</artifactId>
-			<exclusions>
-				<exclusion>
-					<groupId>org.springframework.boot</groupId>
-					<artifactId>spring-boot-starter-logging</artifactId>
-				</exclusion>
-			</exclusions>
 		</dependency>
 
 		<!-- Spring Data JPA (세션 메타데이터 관리) -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-data-jpa</artifactId>
-			<exclusions>
-				<exclusion>
-					<groupId>org.springframework.boot</groupId>
-					<artifactId>spring-boot-starter-logging</artifactId>
-				</exclusion>
-			</exclusions>
 		</dependency>
 
 		<!-- PostgreSQL Driver -->
@@ -125,7 +143,7 @@
 		<!-- Test -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-test</artifactId>
+			<artifactId>spring-boot-starter-webflux-test</artifactId>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>
@@ -133,22 +151,24 @@
 	<build>
 		<plugins>
 			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-compiler-plugin</artifactId>
+				<configuration>
+					<annotationProcessorPaths>
+						<path>
+							<groupId>org.projectlombok</groupId>
+							<artifactId>lombok</artifactId>
+						</path>
+					</annotationProcessorPaths>
+				</configuration>
+			</plugin>
+			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
 				<configuration>
 					<!--
-						stdio MCP 서버(@modelcontextprotocol/server-filesystem 등)가 돌려주는
-						한글이 깨지는 것을 막는다.
-
-						MCP Java SDK(mcp 0.18.3) StdioClientTransport 는 자식 프로세스로 보낼 때는
-						UTF-8을 명시하지만, 받을 때는 new InputStreamReader(InputStream) 을 써서
-						JVM 기본 charset 으로 디코딩한다. Java 18+ 는 기본이 UTF-8이라 문제가 없으나
-						이 프로젝트는 Java 17이고, 한글 Windows 에서는 기본이 MS949 라
-						UTF-8 바이트가 MS949 로 해석되어 '회의록' → '쉶쓽濡' 처럼 깨진다.
-						HTTP 로 붙는 MCP 서버는 영향이 없고 stdio 서버만 해당한다.
-
-						java -jar 로 직접 실행할 때도 같은 옵션이 필요하다:
-						  java -Dfile.encoding=UTF-8 -jar target/*.jar
+						Java 17에서도 stdio MCP 서버와 UTF-8로 통신합니다.
+						직접 실행할 때는 java -Dfile.encoding=UTF-8 -jar target/*.jar 를 사용합니다.
 					-->
 					<jvmArguments>-Dfile.encoding=UTF-8</jvmArguments>
 				</configuration>

@@ -1,7 +1,7 @@
 package com.example.client.service.impl;
 
 import com.example.client.service.EgovOllamaModelService;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
 
 import org.egovframe.rte.fdl.cmmn.EgovAbstractServiceImpl;
@@ -63,7 +63,7 @@ public class EgovOllamaModelServiceImpl extends EgovAbstractServiceImpl implemen
         List<String> models = new ArrayList<>();
         if (response != null) {
             for (JsonNode model : response.path("models")) {
-                String name = model.path("name").asText();
+                String name = model.path("name").asString("");
                 if (!name.isBlank()) {
                     models.add(name);
                 }

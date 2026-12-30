@@ -2,8 +2,8 @@
 
 [![eGovFrame](https://img.shields.io/badge/eGovFrame-5.1.0-134F8C?labelColor=white&logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNzMuMjgyIDE3My4yODIiPjxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik0xNzMuMjgyIDg2LjY1YzAgNDcuODQ0LTM4Ljc5NCA4Ni42MzItODYuNjQ2IDg2LjYzMkMzOC43OTkgMTczLjI4MiAwIDEzNC40OTQgMCA4Ni42NSAwIDM4Ljc4OCAzOC43OTkgMCA4Ni42MzYgMGM0Ny44NTIgMCA4Ni42NDYgMzguNzg4IDg2LjY0NiA4Ni42NSIvPjxwYXRoIGZpbGw9IiMwMDM3NjQiIGQ9Ik0xMjcuMzg5IDgwLjU5OGMtMTMuNzkxLTkuMzY1LTMxLjQzOS01LjU0Mi00MC43MTcgOC41MzMtNy43MiAxMS43NjctMTkuNDA1IDEzLjIzNS0yMy45MDYgMTMuMjM1LTE0Ljc1MSAwLTI0LjgyNC0xMC4zNjctMjcuODE4LTIxLjA5NWgtLjAxYy0uMDM5LS4xMDgtLjA1OS0uMi0uMDktLjMwNy0uMDI1LS4xMi0uMDU2LS4yMzMtLjA4OS0uMzY2LTEuMTc3LTQuNDY3LTEuNDY3LTYuNjA5LTEuNDY3LTExLjM2OCAwLTI1LjY1IDI2LjMyMS01NC4yMTMgNjQuMjE1LTU0LjIxMyAzOC44MjkgMCA2MS4wNSAyOS41NDUgNjYuNzggNDUuOTc5LS4xMDctLjI5NS0uMjA5LS41ODEtLjI5MS0uODc3LTExLjAxNS0zMi4xMjUtNDEuNDc0LTU1LjIxNi03Ny4zNTctNTUuMjE2LTQ1LjEzIDAtODEuNzI5IDM2LjU5LTgxLjcyOSA4MS43MzkgMCA0MC4zNTEgMjkuMTA4IDc0Ljg5MSA2OS40NzkgNzQuODkxIDMyLjE5NyAwIDUzLjg0Mi0xOC4wNTIgNjMuNzU3LTQyLjkzIDUuNDUtMTMuNjE0IDEuNTk1LTI5LjYwNS0xMC43NTctMzguMDA1Ii8%2BPHBhdGggZmlsbD0iI2U0MDMyZSIgZD0iTTE2NC43ODggNjIuNTg5Yy00Ljc3Ny0xNi4wMjYtMjcuMTUzLTQ3LjU3MS02Ny4yODItNDcuNTcxLTM3Ljg5NCAwLTY0LjIxNCAyOC41NjMtNjQuMjE0IDU0LjIxMiAwIDQuNzU5LjI5IDYuOTAxIDEuNDY2IDExLjM2OC0uNDg5LTEuOTUxLS43NC0zLjkwOC0uNzQtNS44MjMgMC0yNi43MjEgMjYuNzQxLTQ1LjIyNyA1NC4yNDgtNDUuMjI3IDM3LjIxOCAwIDY3LjM4OCAzMC4xNzQgNjcuMzg4IDY3LjM5IDAgMjkuMTczLTE2Ljc4NSA1NC40MzctNDEuMTc5IDY2LjU2NXYuMDIzYzMxLjQ1NS0xMS4zOTEgNTMuOTA4LTQxLjUxMiA1My45MDgtNzYuODg0IDAtOC4zNzgtMS4xMjctMTUuNzU5LTMuNTk1LTI0LjA1MyIvPjwvc3ZnPg%3D%3D)](https://www.egovframe.go.kr)
 [![Java](https://img.shields.io/badge/Java-17-007396?logo=openjdk&logoColor=white)](https://openjdk.org/projects/jdk/17/)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.16-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
-[![Spring AI](https://img.shields.io/badge/Spring%20AI-1.1.8-6DB33F?logo=spring&logoColor=white)](https://spring.io/projects/spring-ai)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.4-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
+[![Spring AI](https://img.shields.io/badge/Spring%20AI-2.0.4-6DB33F?logo=spring&logoColor=white)](https://spring.io/projects/spring-ai)
 [![Ollama](https://img.shields.io/badge/Ollama-000000?logo=ollama&logoColor=white)](https://ollama.com/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-PGVector-4169E1?logo=postgresql&logoColor=white)](https://github.com/pgvector/pgvector)
 
@@ -33,15 +33,15 @@ Ollama 로컬 LLM과 egovframe-webflux-mcp-server(:9090)를 연결해 문서 기
 | 항목 | 버전 |
 | :--- | :--- |
 | JDK | 17 (컴파일 기준), 21, 25 |
-| 표준프레임워크 실행환경 | 5.1.0 |
-| Spring Boot | 3.5.16 |
-| Spring AI | 1.1.8 |
+| 표준프레임워크 공통 모듈 | 5.1.0 |
+| Spring Boot / Framework / AI (기본) | 4.1.4 / 7.0.12 / 2.0.4 |
+| Spring Boot / Framework / AI (비교 후보) | 4.2.1 / 7.1.1 / 2.1.1 |
 | Maven | 3.9.13 |
 | Docker | 29.7.2 |
 | Ollama | 0.40.12 |
 
-- 표의 버전은 동작을 확인한 값이다. 최소 0.17.1 이상을 쓴다. 그 이전 버전에는 GGUF 모델을
-  읽는 과정에서 프로세스 메모리가 새어 나갈 수 있는 취약점(CVE-2026-7482)이 있다.
+- 개인 포크에서 두 Spring 조합을 JDK 17·21·25로 검사합니다. 모두 Java 17을 대상으로 컴파일합니다. 표준프레임워크의 공식 지원 조합이나 운영 검증 결과를 뜻하지 않습니다.
+- Ollama는 0.17.1 이상을 사용합니다. 이전 버전에는 GGUF 모델을 읽을 때 프로세스 메모리가 새어 나갈 수 있는 취약점(CVE-2026-7482)이 있습니다.
 
 ---
 
@@ -90,6 +90,14 @@ docker compose up -d
 
 PostgreSQL 16 이 5433 포트로 뜬다. 테이블은 첫 실행 때 애플리케이션이 만든다. 채팅 메모리는 `initialize-schema: always`, 세션 목록은 JPA `ddl-auto: update` 가 맡는다.
 
+**Spring AI 1.x로 만든 `chatdb`를 계속 사용하는 경우** 클라이언트를 모두 중지하고 DB를 백업한 뒤, 첫 기동 전에 아래 명령을 실행합니다. 새 DB에서는 실행할 필요가 없습니다.
+
+```bash
+docker compose exec -T postgres psql -U postgres -d chatdb -v ON_ERROR_STOP=1 < scripts/migrate_chat_memory.sql
+```
+
+Spring AI 2.x가 사용하는 `sequence_id`를 대화별로 기존 저장 시각 순서에 맞춰 채웁니다. 저장 시각이 같으면 이전 스키마에 순서 정보가 없어 테이블의 물리적 순서를 사용합니다. 1.x로 돌아갈 때는 이전 백업을 복원해야 합니다.
+
 ### 3. Ollama
 
 Tool Calling을 지원하는 모델이 필요하다.
@@ -98,7 +106,7 @@ Tool Calling을 지원하는 모델이 필요하다.
 ollama pull <모델명>
 ```
 
-`application.yml` 의 `spring.ai.ollama.chat.options.model` 에는 직접 pull 하거나 등록한 모델 이름을 적는다. 기본값 `qwen3-4b:Q4_K_M` 은 예시이다.
+`application.yml`의 `spring.ai.ollama.chat.model`에는 직접 내려받거나 등록한 모델 이름을 적습니다. 기본값 `qwen3-4b:Q4_K_M`은 예시입니다.
 
 #### 다른 LLM 백엔드로 바꾸려면
 
@@ -122,8 +130,7 @@ spring:
       base-url: https://openrouter.ai/api
       api-key: ${OPENROUTER_API_KEY}
       chat:
-        options:
-          model: openai/gpt-4o-mini
+        model: openai/gpt-4o-mini
 ```
 
 바뀌는 것은 채팅 모델뿐이고, 채팅 화면의 모델 드롭다운은 비활성화되고 모델은 서버 설정을 따른다

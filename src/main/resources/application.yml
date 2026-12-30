@@ -30,26 +30,16 @@ spring:
   jpa:
     hibernate:
       ddl-auto: update
-    properties:
-      hibernate:
-        dialect: org.hibernate.dialect.PostgreSQLDialect
 
   ai:
     # Ollama LLM
     ollama:
       base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
       chat:
-        options:
-          model: qwen3-4b:Q4_K_M
-          temperature: 0.7
-          # 컨텍스트 창 크기. Ollama 런타임 기본값이 4096 인데 RAG 에는 부족하다.
-          # 한 요청에 (MCP 도구 정의 + 검색 결과 5건 + 대화 이력)이 함께 실리므로
-          # 4096 을 쉽게 넘고, 넘으면 Ollama 가 400 을 돌려준다.
-          #   srv send_error: request (4755 tokens) exceeds the available context size (4096 tokens)
-          # 모델 자체의 상한과는 다르다. qwen3-4b 의 context length 는 40960 이지만
-          # Modelfile 에 num_ctx 가 없으면 런타임은 4096 으로 뜬다.
-          # 값을 올리면 KV 캐시 메모리가 늘어난다. 8GB VRAM + 4B Q4 기준 16384 는 여유가 있다.
-          num-ctx: 16384
+        model: qwen3-4b:Q4_K_M
+        temperature: 0.7
+        # 도구 정의, 검색 결과와 대화 이력을 함께 전달하도록 기본 4096보다 늘립니다.
+        num-ctx: 16384
 
     # Chat Memory JDBC (spring_ai_chat_memory 테이블 자동 생성)
     chat:

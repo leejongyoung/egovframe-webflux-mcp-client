@@ -23,7 +23,7 @@ public class EgovOllamaModelController {
 
     private final EgovOllamaModelService ollamaModelService;
 
-    @Value("${spring.ai.ollama.chat.options.model}")
+    @Value("${spring.ai.ollama.chat.model}")
     private String defaultModel;
 
     @Value("${spring.ai.model.chat:ollama}")

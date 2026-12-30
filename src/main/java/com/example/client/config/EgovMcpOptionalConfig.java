@@ -1,14 +1,15 @@
 package com.example.client.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.extern.slf4j.Slf4j;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.ai.mcp.annotation.spring.ClientMcpAsyncHandlersRegistry;
 import org.springframework.ai.mcp.client.common.autoconfigure.properties.McpStdioClientProperties;
 import org.springframework.ai.mcp.client.common.autoconfigure.properties.McpStreamableHttpClientProperties;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.ApplicationListener;
 import org.springframework.web.reactive.function.client.WebClient;
 
 import reactor.core.scheduler.Schedulers;
@@ -43,7 +44,6 @@ import reactor.core.scheduler.Schedulers;
  * 서버가 늦게 올라오거나 중간에 끊기면 프로세스를 재시작하는 수밖에 없다.
  * 즉 '기동 실패' 만 막고 '동적 재연결' 은 그대로 남는다.
  */
-@Slf4j
 @Configuration
 public class EgovMcpOptionalConfig {
 
@@ -64,29 +64,23 @@ public class EgovMcpOptionalConfig {
             McpStreamableHttpClientProperties httpProperties,
             McpStdioClientProperties stdioProperties,
             ObjectProvider<WebClient.Builder> webClientBuilderProvider,
-            ObjectProvider<ObjectMapper> objectMapperProvider,
-            ObjectProvider<ClientMcpAsyncHandlersRegistry> registryProvider) {
+            JsonMapper jsonMapper,
+            ClientMcpAsyncHandlersRegistry handlerRegistry) {
 
-        ObjectMapper objectMapper = objectMapperProvider.getIfAvailable(ObjectMapper::new);
-        ClientMcpAsyncHandlersRegistry handlerRegistry = registryProvider.getIfAvailable();
-
-        EgovMcpServerRegistry registry = new EgovMcpServerRegistry(
+        return new EgovMcpServerRegistry(
                 httpProperties,
                 stdioProperties,
                 webClientBuilderProvider,
-                objectMapper,
+                jsonMapper,
                 handlerRegistry,
                 requestTimeoutMs,
                 mcpClientId,
                 mcpApiKey);
+    }
 
-        // 전체 연결 시도를 기동 경로에서 떼어낸다.
-        // tryConnectAll() 은 서버를 하나씩 돌며 initialize() 의 블로킹 읽기를 기다린다.
-        // 이 메서드 안에서 그대로 부르면 컨텍스트 refresh 중의 main 스레드가 그 시간을 전부 사용
-        // 응답 없는 서버 하나당 늘어난다.
-        //응답 없는 stdio 서버를 등록한 경우, 기동 직후 사이드바가 DISCONNECTED 로 보일 수 있다.
-        Schedulers.boundedElastic().schedule(registry::tryConnectAll);
-
-        return registry;
+    // Spring AI가 모든 싱글톤의 핸들러를 등록한 뒤에만 Sampling 지원 여부를 서버에 알립니다.
+    @Bean
+    public ApplicationListener<ApplicationReadyEvent> connectAfterStartup(EgovMcpServerRegistry registry) {
+        return event -> Schedulers.boundedElastic().schedule(registry::tryConnectAll);
     }
 }

@@ -4,12 +4,15 @@ import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.mcp.client.common.autoconfigure.properties.McpStreamableHttpClientProperties;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.reactive.function.client.WebClient;
 
 import com.example.client.dto.ServerStatusDto;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import io.modelcontextprotocol.spec.McpSchema;
 import reactor.core.publisher.Mono;
@@ -41,13 +44,15 @@ class EgovMcpServerRegistryFailureReasonTest {
             "요청에 X-MCP-API-Key 헤더가 없습니다. 클라이언트의 MCP 서버 연결 설정에 이 헤더를 추가하세요. "
             + "서버 설정은 정상입니다. 키 값은 대화에 노출하지 마세요.";
 
-    @Test
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "request-1")
     @DisplayName("서버가 403 + JSON-RPC 오류를 주면 인증 실패로 판정하고 서버 문구를 그대로 쓴다")
-    void jsonRpcErrorIsClassifiedAsAuthFailure() throws Exception {
-        byte[] body = new ObjectMapper().writeValueAsBytes(
-                new McpSchema.JSONRPCResponse(McpSchema.JSONRPC_VERSION, null, null,
-                        new McpSchema.JSONRPCResponse.JSONRPCError(
-                                ERROR_CODE_UNAUTHORIZED, SERVER_REASON, null)));
+    void jsonRpcErrorIsClassifiedAsAuthFailure(String requestId) {
+        JsonMapper mapper = new JsonMapper();
+        var response = mapper.createObjectNode().put("jsonrpc", McpSchema.JSONRPC_VERSION).put("id", requestId);
+        response.putObject("error").put("code", ERROR_CODE_UNAUTHORIZED).put("message", SERVER_REASON);
+        byte[] body = mapper.writeValueAsBytes(response);
 
         DisposableServer server = stubServer(403, body, "application/json");
         try {
@@ -146,7 +151,7 @@ class EgovMcpServerRegistryFailureReasonTest {
     // helpers
 
     private DisposableServer stubServer(int status, byte[] body, String contentType) {
-        return HttpServer.create().port(0)
+        return HttpServer.create().host("127.0.0.1").port(0)
                 .handle((request, response) -> response.status(status)
                         .header("Content-Type", contentType)
                         .sendByteArray(Mono.just(body)))
@@ -157,11 +162,11 @@ class EgovMcpServerRegistryFailureReasonTest {
         McpStreamableHttpClientProperties props = new McpStreamableHttpClientProperties();
         props.getConnections().put(SERVER_NAME,
                 new McpStreamableHttpClientProperties.ConnectionParameters(
-                        "http://localhost:" + port, "/mcp"));
+                        "http://127.0.0.1:" + port, "/mcp"));
 
         return new EgovMcpServerRegistry(
-                props, null, webClientBuilderProvider(), new ObjectMapper(),
-                null, 3_000L, "test-client", "any-key");
+                props, null, webClientBuilderProvider(), new JsonMapper(),
+                null, 10_000L, "test-client", "any-key");
     }
 
     private ObjectProvider<WebClient.Builder> webClientBuilderProvider() {

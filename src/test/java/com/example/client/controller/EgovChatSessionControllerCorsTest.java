@@ -11,6 +11,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import com.example.client.security.EgovCrossSiteRequestFilter;
 import com.example.client.service.EgovChatSessionService;
 
 /**
@@ -39,7 +40,10 @@ class EgovChatSessionControllerCorsTest {
     @Test
     @DisplayName("다른 출처의 사전 요청(preflight)은 거부된다")
     void crossOriginPreflightIsRejected() {
-        client(mock(EgovChatSessionService.class)).options().uri("http://localhost:8080/api/chat/sessions/abc")
+        // WebFlux 7에서는 CORS 매핑이 없는 OPTIONS 요청도 200을 반환하므로 실제 API 필터를 포함합니다.
+        WebTestClient.bindToController(new EgovChatSessionController(mock(EgovChatSessionService.class)))
+                .webFilter(new EgovCrossSiteRequestFilter())
+                .build().options().uri("http://localhost:8080/api/chat/sessions/abc")
                 .header(HttpHeaders.ORIGIN, EVIL_ORIGIN)
                 .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, HttpMethod.DELETE.name())
                 .exchange()

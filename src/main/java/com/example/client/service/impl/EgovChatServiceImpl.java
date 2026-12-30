@@ -10,7 +10,6 @@ import org.springframework.ai.chat.client.ChatClient.ChatClientRequestSpec;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.prompt.ChatOptions;
-import org.springframework.ai.tool.ToolCallback;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Service;
 
@@ -87,14 +86,14 @@ public class EgovChatServiceImpl extends EgovAbstractServiceImpl implements Egov
                         chatSessionService.updateLastMessageTime(sessionId);
                     }
 
-                    ToolCallback[] wrapped = callbacks.stream()
+                    Object[] wrapped = callbacks.stream()
                             .map(tool -> new StatusEmittingToolCallback(tool.callback(), tool.server(), statusSink))
-                            .toArray(ToolCallback[]::new);
+                            .toArray();
 
                     ChatClientRequestSpec requestSpec = chatClient.prompt()
                             .system(SIMPLE_CHAT_SYSTEM_PROMPT)
                             .user(message)
-                            .toolCallbacks(wrapped);
+                            .tools(wrapped);
 
                     // RAG 지시문은 어드바이저가 붙인다. 여기서 .user(...) 에 섞지 않는 이유는
                     // 이력에 저장되는 메시지에 지시문이 섞이지 않게 하기 위해서다.
@@ -109,8 +108,7 @@ public class EgovChatServiceImpl extends EgovAbstractServiceImpl implements Egov
                     if (model != null && !model.trim().isEmpty()) {
                         requestSpec = requestSpec.options(ChatOptions.builder()
                                 .model(model)
-                                .temperature(0.3)
-                                .build());
+                                .temperature(0.3));
                     }
 
                     // LLM 텍스트 청크 → event:token

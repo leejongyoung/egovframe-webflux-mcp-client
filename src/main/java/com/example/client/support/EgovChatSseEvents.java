@@ -5,8 +5,8 @@ import java.util.Map;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.http.codec.ServerSentEvent;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 채팅 SSE 이벤트를 만든다. 브라우저로 나가는 두 종류가 모두 여기서 만들어진다.
@@ -51,7 +51,7 @@ public final class EgovChatSseEvents {
         try {
             String data = MAPPER.writeValueAsString(Map.of("text", text != null ? text : ""));
             return ServerSentEvent.<String>builder().event("token").data(data).build();
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return ServerSentEvent.<String>builder().event("token").data("{\"text\":\"\"}").build();
         }
     }
@@ -70,7 +70,7 @@ public final class EgovChatSseEvents {
                     "server", server,
                     "tool", toolName != null ? toolName : ""));
             return ServerSentEvent.<String>builder().event("status").data(data).build();
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return ServerSentEvent.<String>builder().event("status")
                     .data("{\"type\":\"\",\"server\":\"\",\"tool\":\"\"}").build();
         }

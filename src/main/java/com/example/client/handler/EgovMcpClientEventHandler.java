@@ -3,8 +3,8 @@ package com.example.client.handler;
 import java.util.ArrayList;
 import java.util.List;
 
-import org.springaicommunity.mcp.annotation.McpProgress;
-import org.springaicommunity.mcp.annotation.McpSampling;
+import org.springframework.ai.mcp.annotation.McpProgress;
+import org.springframework.ai.mcp.annotation.McpSampling;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -44,10 +44,6 @@ import reactor.core.scheduler.Schedulers;
  *
  *  @McpSampling   서버의 LLM 샘플링 요청 → 주입된 ChatModel 로 위임 처리 (Deprecated 예고 상태)
  *  @McpProgress   서버 적재 진행률 알림 → 로그 + jobId 별 SSE 싱크
- *
- * 다만 McpSampling은 SEP-2577(2026-07-28 개정)에서 Sampling 을 Dprecated 예고했다. 
- * mcp-core 0.18.3기준으로는 는 프로토콜 2025-11-25 라
- * 아직 영향이 없는 것을 확인하였다.
  *
  * 반환 타입은 반드시 Mono 여야 한다.
  *
