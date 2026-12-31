@@ -1,0 +1,52 @@
+name: Windows stdio verification
+on:
+  push:
+    branches: [verify/webflux-stdio-windows-19]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'leejongyoung/egovframe-webflux-mcp-client'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        java: [17, 21, 25]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: leejongyoung/egovframe-mcp-check
+          ref: 6bb314d58dfc1d850ffca65f0b8cfdae4dcf1e9a
+          path: check-fixture
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: check-fixture/.nvmrc
+      - run: npm ci --prefix check-fixture --no-audit --no-fund
+      - name: Report process lifetime with the 5.1.0 client
+        env:
+          JAVA_TOOL_OPTIONS: -Dfile.encoding=UTF-8
+        run: |
+          @'
+          const fs = require('node:fs');
+          const log = event => fs.appendFileSync('lifecycle.log', `${Date.now()} pid=${process.pid} ${event} ${process.getActiveResourcesInfo()}\n`);
+          log('start');
+          for (const event of ['end','close','error']) process.stdin.on(event, err => log(event + (err?.code || '')));
+          process.on('exit', () => log('exit'));
+          setInterval(() => log('running'), 1500).unref();
+          '@ | Set-Content trace.cjs
+          mvn -B -ntp '-Dtest=EgovMcpStdioDisconnectTest,EgovMcpNpxIT' -DfailIfNoTests=true verify
+      - name: Show remaining executable names and pipe events
+        if: always()
+        run: |
+          Get-CimInstance Win32_Process -Filter "Name='node.exe' OR Name='cmd.exe' OR Name='java.exe'" | Select-Object Name,ProcessId,ParentProcessId | Format-Table
+          if (Test-Path lifecycle.log) { Get-Content lifecycle.log }
