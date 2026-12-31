@@ -223,7 +223,21 @@ public class EgovMcpServerRegistry implements SmartLifecycle {
         if (config == null) throw new IllegalArgumentException("알 수 없는 서버: " + name);
 
         ServerRuntime runtime = runtimes.get(name);
-        cleanupRuntime(runtime);
+        if (config.stdioParams != null && runtime.client != null) {
+            // 해제 직후 다시 연결해도 이전 프로세스가 파일 잠금 등을 점유하지 않도록 기다립니다.
+            try {
+                runtime.client.closeGracefully().block(Duration.ofSeconds(5));
+            } catch (RuntimeException e) {
+                resetConnection(runtime);
+                runtime.status = Status.FAILED;
+                runtime.lastError = "stdio 서버 종료를 확인하지 못했습니다.";
+                throw e;
+            } finally {
+                runtime.client = null;
+            }
+        } else {
+            cleanupRuntime(runtime);
+        }
         resetConnection(runtime);
         log.info("[MCP] '{}' 연결 해제", name);
     }
