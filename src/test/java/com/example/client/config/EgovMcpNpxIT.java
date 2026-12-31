@@ -27,8 +27,9 @@ class EgovMcpNpxIT {
     void reconnectAndStopReleaseNpxProcesses(@TempDir Path temp) throws Exception {
         var props = new McpStdioClientProperties();
         boolean windows = File.separatorChar == '\\';
-        var args = windows ? List.of("/d", "/c", "npx", "--offline", "--yes", "node", "check-fixture/build/index.js")
-                : List.of("--offline", "--yes", "node", "check-fixture/build/index.js");
+        String command = "node check-fixture/build/index.js";
+        var args = windows ? List.of("/d", "/c", "npx", "--offline", "--call", command)
+                : List.of("--offline", "--call", command);
         props.getConnections().put("check", new McpStdioClientProperties.Parameters(
                 windows ? "cmd" : "npx", args, Map.of()));
         var registry = new EgovMcpServerRegistry(null, props, null, new JsonMapper(), null, 15_000, "test", "");
