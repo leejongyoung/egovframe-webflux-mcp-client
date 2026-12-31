@@ -255,6 +255,10 @@ public class EgovMcpServerRegistry implements SmartLifecycle {
         runtime.lastError = null;
         runtime.authFailed = false;
         runtime.lastStdErr = null;
+        clearToolState(runtime);
+    }
+
+    private static void clearToolState(ServerRuntime runtime) {
         runtime.tools = Collections.emptyList();
         runtime.restrictedAllowed = false;
     }
@@ -619,6 +623,7 @@ public class EgovMcpServerRegistry implements SmartLifecycle {
         // 연결 후의 마지막 stderr는 과거 정상 동작 로그일 수 있으므로 핑 실패와 섞지 않는다.
         String stdErr = runtime.status == Status.CONNECTED ? null : runtime.lastStdErr;
         runtime.lastStdErr = null;
+        clearToolState(runtime);
         runtime.status = Status.FAILED;
         String detail = null;
         for (Throwable c = error; c != null; c = c.getCause()) {

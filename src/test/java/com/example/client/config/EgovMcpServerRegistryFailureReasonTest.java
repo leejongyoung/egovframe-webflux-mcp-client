@@ -1,6 +1,8 @@
 package com.example.client.config;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -8,12 +10,16 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.mcp.client.common.autoconfigure.properties.McpStreamableHttpClientProperties;
+import org.springframework.ai.mcp.server.webflux.transport.WebFluxStreamableServerTransportProvider;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.server.reactive.ReactorHttpHandlerAdapter;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.server.RouterFunctions;
 
 import com.example.client.dto.ServerStatusDto;
 import tools.jackson.databind.json.JsonMapper;
 
+import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.spec.McpSchema;
 import reactor.core.publisher.Mono;
 import reactor.netty.DisposableServer;
@@ -160,6 +166,47 @@ class EgovMcpServerRegistryFailureReasonTest {
         ServerStatusDto status = registry.getServerStatus(SERVER_NAME);
         assertThat(status.status()).isEqualTo("DISCONNECTED");
         assertThat(status.lastError()).isNull();
+    }
+
+    @Test
+    @DisplayName("서버 응답이 끊기면 이전 도구를 지우고 재연결 후에도 위험 작업을 차단합니다")
+    void failedPingClearsToolsAndPermissionBeforeRetry() {
+        var transport = WebFluxStreamableServerTransportProvider.builder().messageEndpoint("/mcp").build();
+        var tool = McpSchema.Tool.builder().name("ingestDocument").description("문서 적재")
+                .inputSchema(new McpSchema.JsonSchema("object", Map.of(), null, null, null, null)).build();
+        var handler = new ReactorHttpHandlerAdapter(RouterFunctions.toHttpHandler(transport.getRouterFunction()));
+        var unavailable = new AtomicBoolean();
+        var mcp = McpServer.sync(transport)
+                .toolCall(tool, (exchange, request) -> McpSchema.CallToolResult.builder().addTextContent("ok").build())
+                .build();
+        try {
+            var http = HttpServer.create().host("127.0.0.1").port(0)
+                    .handle((req, res) -> unavailable.get() ? res.status(503).send() : handler.apply(req, res))
+                    .bindNow();
+            var registry = registryFor(http.port());
+            try {
+                assertThat(registry.connect(SERVER_NAME).tools()).containsExactly("ingestDocument");
+                assertThat(registry.setRestrictedAllowed(SERVER_NAME, true).restrictedAllowed()).isTrue();
+
+                unavailable.set(true);
+                assertThat(registry.getToolCallbacks(SERVER_NAME)).isEmpty();
+                var failed = registry.getServerStatus(SERVER_NAME);
+                assertThat(failed.status()).isEqualTo("FAILED");
+                assertThat(failed.lastError()).isNotBlank();
+                assertThat(failed.tools()).isEmpty();
+                assertThat(failed.restrictedAllowed()).isFalse();
+
+                unavailable.set(false);
+                var retried = registry.connect(SERVER_NAME);
+                assertThat(retried.tools()).containsExactly("ingestDocument");
+                assertThat(retried.restrictedAllowed()).isFalse();
+            } finally {
+                registry.disconnect(SERVER_NAME);
+                http.disposeNow();
+            }
+        } finally {
+            mcp.close();
+        }
     }
 
     // helpers
