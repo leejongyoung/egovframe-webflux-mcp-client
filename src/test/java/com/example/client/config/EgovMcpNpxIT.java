@@ -41,6 +41,7 @@ class EgovMcpNpxIT {
             var first = connectAndCheck(registry, project, before);
             registry.disconnect("check");
             assertThat(registry.getServerStatus("check").status()).isEqualTo("DISCONNECTED");
+            if (windows) assertThat(first).noneMatch(ProcessHandle::isAlive);
             Files.delete(before);
             second = connectAndCheck(registry, project, writeController(sources, "AfterController"));
             assertExited(first);
