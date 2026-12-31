@@ -3,6 +3,7 @@ package com.example.client.config;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -206,6 +207,76 @@ class EgovMcpServerRegistryFailureReasonTest {
             }
         } finally {
             mcp.close();
+        }
+    }
+
+    @Test
+    @DisplayName("두 번째 페이지까지 한 번씩 조회하고 표시 이름이 겹쳐도 각 원본 도구를 호출합니다")
+    void usesOneCompleteListingForNamesAndPermissions() {
+        var mapper = new JsonMapper();
+        var pages = new AtomicInteger();
+        var failSecondPage = new AtomicBoolean();
+        var http = HttpServer.create().host("127.0.0.1").port(0).handle((request, response) -> {
+            if (!request.method().name().equals("POST")) return response.status(405).send();
+            return request.receive().aggregate().asString().flatMap(body -> {
+                var rpc = mapper.readTree(body);
+                if (!rpc.has("id")) return response.status(202).send().then();
+                var params = rpc.path("params");
+                var result = mapper.createObjectNode();
+                switch (rpc.path("method").asString()) {
+                    case "initialize" -> {
+                        result.put("protocolVersion", params.path("protocolVersion").asString());
+                        result.putObject("capabilities").putObject("tools");
+                        result.putObject("serverInfo").put("name", "pages").put("version", "1");
+                    }
+                    case "tools/list" -> {
+                        pages.incrementAndGet();
+                        boolean second = "next".equals(params.path("cursor").asString(""));
+                        if (second && failSecondPage.get()) return response.status(503).send().then();
+                        if (!second) result.put("nextCursor", "next");
+                        var tool = result.putArray("tools").addObject();
+                        tool.put("name", second ? "check_report" : "check-report");
+                        tool.put("description", second ? "저장" : "조회");
+                        tool.putObject("inputSchema").put("type", "object");
+                        tool.putObject("annotations").put("readOnlyHint", !second);
+                    }
+                    case "tools/call" -> result.putArray("content").addObject()
+                            .put("type", "text").put("text", params.path("name").asString());
+                    default -> throw new IllegalArgumentException(body);
+                }
+                var reply = mapper.createObjectNode().put("jsonrpc", "2.0");
+                reply.set("id", rpc.get("id"));
+                reply.set("result", result);
+                return response.header("Content-Type", "application/json")
+                        .sendString(Mono.just(reply.toString())).then();
+            });
+        }).bindNow();
+        var registry = registryFor(http.port());
+        try {
+            var status = registry.connect(SERVER_NAME);
+            assertThat(status.tools()).containsExactly("check-report", "check_report");
+            pages.set(0);
+            var tools = registry.getToolCallbacks(SERVER_NAME);
+            assertThat(pages.get()).isEqualTo(2);
+            assertThat(tools).hasSize(2);
+            var read = tools.get(0).callback();
+            var write = tools.get(1).callback();
+            assertThat(read.getToolDefinition().name()).isEqualTo("check_report");
+            assertThat(write.getToolDefinition().name()).isNotEqualTo(read.getToolDefinition().name());
+            assertThat(read.call("{}")).contains("check-report");
+            assertThat(write.call("{}")).contains("차단");
+            registry.setRestrictedAllowed(SERVER_NAME, true);
+            assertThat(write.call("{}")).contains("check_report");
+
+            failSecondPage.set(true);
+            assertThat(registry.getToolCallbacks(SERVER_NAME)).isEmpty();
+            var failed = registry.getServerStatus(SERVER_NAME);
+            assertThat(failed.status()).isEqualTo("FAILED");
+            assertThat(failed.tools()).isEmpty();
+            assertThat(failed.restrictedAllowed()).isFalse();
+        } finally {
+            registry.disconnect(SERVER_NAME);
+            http.disposeNow();
         }
     }
 

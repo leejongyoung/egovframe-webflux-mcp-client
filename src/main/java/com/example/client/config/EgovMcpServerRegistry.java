@@ -3,6 +3,7 @@ package com.example.client.config;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,8 +23,9 @@ import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.netty.channel.ChannelOption;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.mcp.AsyncMcpToolCallbackProvider;
-import org.springframework.ai.mcp.McpToolUtils;
+import org.springframework.ai.mcp.AsyncMcpToolCallback;
+import org.springframework.ai.mcp.DefaultMcpToolNamePrefixGenerator;
+import org.springframework.ai.mcp.McpConnectionInfo;
 import org.springframework.ai.mcp.annotation.spring.ClientMcpAsyncHandlersRegistry;
 import org.springframework.ai.mcp.client.common.autoconfigure.properties.McpStdioClientProperties;
 import org.springframework.ai.mcp.client.common.autoconfigure.properties.McpStdioClientProperties.Parameters;
@@ -292,12 +294,7 @@ public class EgovMcpServerRegistry implements SmartLifecycle {
             ServerRuntime runtime = entry.getValue();
             if (runtime.status != Status.CONNECTED || runtime.client == null) continue;
             try {
-                // 응답 확인과 함께 도구 목록을 새로 받아 둔다. 위험 작업 판정은 이 목록으로 하므로,
-                // 연결 때 조회가 실패했거나 그 뒤에 도구가 바뀐 경우에도 지금 노출되는 도구로 판정된다.
-                McpSchema.ListToolsResult listed = runtime.client.listTools(null).block(Duration.ofSeconds(5));
-                if (listed != null && listed.tools() != null) {
-                    runtime.tools = listed.tools();
-                }
+                runtime.tools = listTools(runtime.client);
             } catch (Exception e) {
                 log.warn("[MCP] '{}' 핑 실패 - FAILED 처리: {}", name, e.getMessage());
                 recordFailure(runtime, e, "서버 응답 없음: ");
@@ -305,12 +302,20 @@ public class EgovMcpServerRegistry implements SmartLifecycle {
                 continue;
             }
 
-            ToolCallback[] cbs = AsyncMcpToolCallbackProvider.builder()
-                    .mcpClients(List.of(runtime.client))
-                    .build()
-                    .getToolCallbacks();
-            for (ToolCallback cb : cbs) {
-                all.add(new ServerTool(name, wrapWithSafetyGuard(cb, runtime)));
+            if (runtime.tools.isEmpty()) continue;
+
+            // Provider는 목록을 다시 조회하므로, 응답 확인 때 받은 원본으로 이름과 호출 대상을 함께 정합니다.
+            var client = runtime.client;
+            var connection = new McpConnectionInfo(client.getClientCapabilities(), client.getClientInfo(),
+                    client.getCurrentInitializationResult());
+            var names = new DefaultMcpToolNamePrefixGenerator();
+            var used = new HashSet<String>();
+            for (var tool : runtime.tools) {
+                String exposed = names.prefixedToolName(connection, tool);
+                if (!used.add(exposed)) throw new IllegalStateException("중복된 MCP 도구 이름: " + exposed);
+                var callback = AsyncMcpToolCallback.builder()
+                        .mcpClient(client).tool(tool).prefixedToolName(exposed).build();
+                all.add(new ServerTool(name, wrapWithSafetyGuard(callback, tool, runtime)));
             }
         }
         return all;
@@ -502,49 +507,22 @@ public class EgovMcpServerRegistry implements SmartLifecycle {
         return spec.build();
     }
 
+    private static List<McpSchema.Tool> listTools(McpAsyncClient client) {
+        // 커서 없는 호출은 SDK가 마지막 페이지까지 모읍니다. 5초는 전체 조회에 적용합니다.
+        var result = client.listTools().block(Duration.ofSeconds(5));
+        return result == null ? List.of() : result.tools();
+    }
+
     private List<McpSchema.Tool> fetchTools(McpAsyncClient client) {
         try {
-            McpSchema.ListToolsResult result = client.listTools(null).block(Duration.ofSeconds(5));
-            if (result == null || result.tools() == null) return Collections.emptyList();
-            return result.tools();
+            return listTools(client);
         } catch (Exception e) {
             log.warn("[MCP] 도구 목록 조회 실패: {}", e.getMessage());
             return Collections.emptyList();
         }
     }
 
-    /**
-     * LLM 에 노출하는 콜백 이름에 해당하는 원본 MCP 도구를 찾는다.
-     *
-     * Spring AI 는 콜백 이름을 McpToolUtils.format 으로 바꿔 노출한다. 허용 문자 외의 문자를 지우고
-     * '-' 를 '_' 로 바꾸므로 delete-document 는 delete_document 가 된다. 원래 이름만 비교하면
-     * 이런 도구를 찾지 못한다.
-     */
-    static McpSchema.Tool findSourceTool(List<McpSchema.Tool> tools, String callbackName) {
-        for (McpSchema.Tool tool : tools) {
-            if (tool.name().equals(callbackName) || McpToolUtils.format(tool.name()).equals(callbackName)) {
-                return tool;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * 차단 검사를 걸어야 하는 도구인지.
-     * 원본 정의를 찾지 못하면 위험 여부를 판단할 근거가 없으므로 차단 쪽으로 본다. 통과시키면
-     * [위험 작업 허용] 을 끈 상태에서도 변경·삭제 도구가 실행될 수 있다.
-     */
     static boolean requiresGuard(McpSchema.Tool tool) {
-        return tool == null || isRestrictedOperation(tool);
-    }
-
-    /**
-     * 제한 작업(데이터를 바꾸거나 외부 시스템에 영향을 주는) 도구인지 판단.
-     * 1순위: readOnlyHint가 명시되면 그 값을 우선하고, 없으면 변경·외부 연동 힌트를 본다.
-     * 2순위: 도구 이름 판단 (annotations 미지원 서버 fallback)
-     */
-    static boolean isRestrictedOperation(McpSchema.Tool tool) {
-        if (tool == null) return false;
         McpSchema.ToolAnnotations ann = tool.annotations();
         if (ann != null) {
             if (ann.readOnlyHint() != null) return !ann.readOnlyHint();
@@ -577,13 +555,8 @@ public class EgovMcpServerRegistry implements SmartLifecycle {
      * 다른 도구 조합으로 우회를 시도할 수 있다(예를 들어 파일시스템 서버에는 create_directory,
      * edit_file, move_file 등 우회 수단이 많다). 그래서 메시지에 재시도·우회를 하지 말라는 지시를 함께 담는다.
      */
-    static ToolCallback wrapWithSafetyGuard(ToolCallback cb, ServerRuntime runtime) {
-        String callbackName = cb.getToolDefinition().name();
-        McpSchema.Tool mcpTool = findSourceTool(runtime.tools, callbackName);
-        if (mcpTool == null) {
-            log.warn("[MCP] 도구 '{}' 원본 정의 없음 - 위험 작업으로 보고 차단 검사 적용", callbackName);
-        }
-        if (!requiresGuard(mcpTool)) return cb;
+    static ToolCallback wrapWithSafetyGuard(ToolCallback cb, McpSchema.Tool tool, ServerRuntime runtime) {
+        if (!requiresGuard(tool)) return cb;
 
         return new ToolCallback() {
             @Override
