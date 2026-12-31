@@ -462,7 +462,9 @@ public class EgovMcpServerRegistry implements SmartLifecycle {
         // 변환은 Spring AI 가 해 준다. command/args/env 를 직접 만들던 코드를 대체한 것.
         ServerParameters params = config.stdioParams.toServerParameters();
 
-        var transport = new StdioClientTransport(params, jsonMapper);
+        var transport = java.io.File.separatorChar == '\\'
+                ? new EgovWindowsStdioClientTransport(params, jsonMapper)
+                : new StdioClientTransport(params, jsonMapper);
         // 서버가 응답하지 않는 경우 stderr 로 확인할 수 있다.
         transport.setStdErrorHandler(line -> {
             log.warn("[MCP-stdio][{}] stderr: {}", name, line);

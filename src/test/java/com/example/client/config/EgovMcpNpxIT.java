@@ -42,6 +42,7 @@ class EgovMcpNpxIT {
             var first = connectAndCheck(registry, project, before);
             registry.disconnect("check");
             assertThat(registry.getServerStatus("check").status()).isEqualTo("DISCONNECTED");
+            if (windows) assertThat(first).noneMatch(ProcessHandle::isAlive);
             Files.delete(before);
             second = connectAndCheck(registry, project, writeController(sources, "AfterController"));
             assertExited(first);
@@ -68,7 +69,8 @@ class EgovMcpNpxIT {
         assertThat(status.tools()).containsExactly(TOOL);
         var processes = jvm.descendants().filter(p -> !existing.contains(p)).toList();
         assertThat(processes).as("npx 실행기와 MCP 서버").hasSizeGreaterThanOrEqualTo(2);
-        var request = new McpSchema.CallToolRequest(TOOL, Map.of("projectPath", project.toString()));
+        var request = McpSchema.CallToolRequest.builder().name(TOOL)
+                .arguments(Map.of("projectPath", project.toString())).build();
         var result = registry.getClient("check").callTool(request).block(Duration.ofSeconds(15));
         assertThat(result).isNotNull();
         assertThat(result.isError()).as("%s", result.content()).isNotEqualTo(true);
