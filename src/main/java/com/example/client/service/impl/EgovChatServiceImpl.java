@@ -1,14 +1,16 @@
 package com.example.client.service.impl;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.egovframe.rte.fdl.cmmn.EgovAbstractServiceImpl;
 
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ChatClient.ChatClientRequestSpec;
-import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
-import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.model.MessageAggregator;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Service;
@@ -17,8 +19,9 @@ import com.example.client.config.EgovMcpServerRegistry;
 import com.example.client.service.EgovChatService;
 import com.example.client.service.EgovChatSessionService;
 import com.example.client.support.EgovChatSseEvents;
-import com.example.client.support.EgovRagGuidanceAdvisor;
+import com.example.client.repository.ChatMessageRepository;
 import com.example.client.support.EgovRagPromptProvider;
+import com.example.client.support.EgovRagGuidanceAdvisor;
 import com.example.client.support.StatusEmittingToolCallback;
 
 import io.modelcontextprotocol.spec.McpTransportSessionNotFoundException;
@@ -37,7 +40,8 @@ public class EgovChatServiceImpl extends EgovAbstractServiceImpl implements Egov
 
     private final ChatClient chatClient;
     private final EgovChatSessionService chatSessionService;
-    private final MessageChatMemoryAdvisor messageChatMemoryAdvisor;
+    private final ChatMessageRepository chatMessageRepository;
+    private final MessageAggregator messageAggregator;
     private final EgovMcpServerRegistry mcpServerRegistry;
     private final EgovRagPromptProvider ragPromptProvider;
 
@@ -92,34 +96,61 @@ public class EgovChatServiceImpl extends EgovAbstractServiceImpl implements Egov
 
                     ChatClientRequestSpec requestSpec = chatClient.prompt()
                             .system(SIMPLE_CHAT_SYSTEM_PROMPT)
-                            .user(message)
                             .tools(wrapped);
 
-                    // RAG 지시문은 어드바이저가 붙인다. 여기서 .user(...) 에 섞지 않는 이유는
-                    // 이력에 저장되는 메시지에 지시문이 섞이지 않게 하기 위해서다.
-                    // 자세한 근거는 EgovRagGuidanceAdvisor Javadoc 참조.
+                    // 이전 대화와 현재 질문을 나눠 담는다. 현재 질문은 어드바이저가 실행되기 전에
+                    // 먼저 저장해야 하고, 도구 호출이 끝난 뒤 저장된 답변만 이력에 남기 위해서다.
+                    List<Message> previous = new ArrayList<>();
+                    for (Message history : chatMessageRepository.findMessages(sessionId)) {
+                        // RAG 체크 ON/OFF 와 무관하게 지시문은 모델 입력에만 섞고
+                        // 이력에는 사용자·어시스턴트 메시지만 남긴다(EgovRagGuidanceAdvisor).
+                        if (history instanceof org.springframework.ai.chat.messages.UserMessage) previous.add(history);
+                    }
+                    List<Message> promptMessages = new ArrayList<>(previous);
+                    promptMessages.add(new org.springframework.ai.chat.messages.UserMessage(message));
+                    requestSpec.messages(promptMessages);
+
+                    // RAG 지시문은 어드바이저가 마지막 사용자 질문에 붙인다. 저장되는
+                    // 이력에는 섞이지 않는다(EgovRagGuidanceAdvisor Javadoc).
                     if (ragMode && (toolServer == null || EgovRagPromptProvider.SERVER_NAME.equals(toolServer))) {
                         String guidance = ragPromptProvider.guidanceText();
                         if (guidance != null) {
-                            requestSpec = requestSpec.advisors(new EgovRagGuidanceAdvisor(guidance));
+                            requestSpec.advisors(new EgovRagGuidanceAdvisor(guidance));
                         }
                     }
-
                     if (model != null && !model.trim().isEmpty()) {
                         requestSpec = requestSpec.options(ChatOptions.builder()
                                 .model(model)
                                 .temperature(0.3));
                     }
+                    final ChatClientRequestSpec prompt = requestSpec;
 
-                    // LLM 텍스트 청크 → event:token
-                    // doFinally 로 tokenFlux 종료 시 statusSink 도 완료 → merge 가 정상 종료됨
-                    Flux<ServerSentEvent<String>> tokenFlux = requestSpec
-                            .advisors(messageChatMemoryAdvisor)
-                            .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, sessionId))
-                            .stream()
-                            .chatResponse()
-                            .map(EgovChatSseEvents::token)
-                            .doFinally(signal -> statusSink.tryEmitComplete());
+                    // 현재 질문을 먼저 저장하고, 합친 답변만 스트림이 끝난 뒤 저장한다.
+                    // 화면에는 합치기 전 청크를 그대로 보낸다.
+                    Flux<ServerSentEvent<String>> tokenFlux = Mono.fromCallable(() -> {
+                                // 저장은 트랜잭션 안에서 끝나야 하므로 명시적 스케줄로 옮긴다.
+                                Mono.fromRunnable(() -> chatMessageRepository.beginTurn(sessionId, message))
+                                        .subscribeOn(Schedulers.boundedElastic()).block(Duration.ofSeconds(5));
+                                return prompt.stream().chatResponse();
+                            })
+                            .subscribeOn(Schedulers.boundedElastic())
+                            .flatMapMany(flux -> {
+                                // 합친 답변만 이력에 남기고, 도구 호출 중 완료 신호가 유실되지 않게 한다.
+                                Flux<ServerSentEvent<String>> persisted = Mono.fromCallable(() -> {
+                                            messageAggregator.aggregate(flux, response -> {
+                                                AssistantMessage answer = response.getResult().getOutput();
+                                                if (answer != null) chatMessageRepository.saveAnswer(sessionId, answer);
+                                            });
+                                            return java.util.Collections.<ServerSentEvent<String>>emptyList();
+                                        })
+                                        .subscribeOn(Schedulers.boundedElastic())
+                                        .flatMapMany(Flux::fromIterable);
+                                // 화면에는 합치기 전 청크를 그대로 내보낸다.
+                                Flux<ServerSentEvent<String>> streamed = flux
+                                        .doFinally(signal -> statusSink.tryEmitComplete())
+                                        .map(EgovChatSseEvents::token);
+                                return Flux.merge(persisted, streamed);
+                            });
 
                     // 상태 싱크 → event:status
                     Flux<ServerSentEvent<String>> statusFlux = statusSink.asFlux();

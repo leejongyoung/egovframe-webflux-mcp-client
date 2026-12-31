@@ -9,6 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import org.egovframe.rte.fdl.cmmn.EgovAbstractServiceImpl;
 import org.springframework.ai.chat.memory.ChatMemory;
+import com.example.client.repository.ChatMessageRepository;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
@@ -26,7 +27,7 @@ import java.util.stream.Collectors;
 public class EgovChatSessionServiceImpl extends EgovAbstractServiceImpl implements EgovChatSessionService {
 
     private final ChatSessionRepository chatSessionRepository;
-    private final ChatMemory chatMemory;
+    private final ChatMessageRepository chatMessageRepository;
 
     @Override
     public ChatSessionDto createNewSession() {
@@ -77,7 +78,7 @@ public class EgovChatSessionServiceImpl extends EgovAbstractServiceImpl implemen
     @Override
     public List<Message> getSessionMessages(String sessionId) {
         try {
-            List<Message> all = chatMemory.get(sessionId);
+            List<Message> all = chatMessageRepository.findMessages(sessionId);
             // UI에는 사용자/어시스턴트 메시지만 노출 (System 등 내부 메시지는 제외)
             //
             // 지시문을 걸러내는 처리는 없다. RAG 지시문은 EgovRagGuidanceAdvisor 가 붙이는데,
@@ -131,8 +132,8 @@ public class EgovChatSessionServiceImpl extends EgovAbstractServiceImpl implemen
     public void deleteSession(String sessionId) {
         log.info("세션 삭제 시작: {}", sessionId);
 
-        // 1. 채팅 이력 삭제 (JdbcChatMemoryRepository → spring_ai_chat_memory 테이블)
-        chatMemory.clear(sessionId);
+        // 1. 채팅 이력 삭제 (ChatMessageRepository → spring_ai_chat_memory 테이블)
+        chatMessageRepository.clear(sessionId);
         log.info("세션 {} 채팅 이력 삭제 완료", sessionId);
 
         // 2. 세션 정보 삭제

@@ -56,9 +56,10 @@ public class EgovRagGuidanceAdvisor implements BaseAdvisor {
                         .build();
             }
         }
-        // UserMessage 가 없으면(도구 응답만 있는 후속 턴 등) 요청을 그대로 둔다.
-        log.warn("[RAG지시문] 프롬프트에 UserMessage 가 없어 지시문을 싣지 못함 - 메시지 {}개", messages.size());
-        return request;
+        // 현재 질문만 도착하는 경우와 같이 UserMessage가 없으면 새 메시지를 만들어 붙인다.
+        // 도구는 이 시점에 아직 실행되지 않았고, 이 질문은 저장 후 시스템 문맥으로 다시 시작한다.
+        messages.add(new UserMessage(guidance + "\n"));
+        return request.mutate().prompt(request.prompt().mutate().messages(messages).build()).build();
     }
 
     @Override
