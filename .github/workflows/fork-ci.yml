@@ -15,13 +15,17 @@ concurrency:
 
 jobs:
   verify:
-    name: Verify (JDK ${{ matrix.java }}, Boot ${{ matrix.stack.boot }}, AI ${{ matrix.stack.ai }})
+    name: ${{ matrix.os == 'windows-2025' && 'Windows stdio' || 'Verify' }} (JDK ${{ matrix.java }}, Boot ${{ matrix.stack.boot }}, AI ${{ matrix.stack.ai }})
     if: github.repository == 'leejongyoung/egovframe-webflux-mcp-client'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-24.04, windows-2025]
         java: [17, 21, 25]
         stack:
           - { boot: '4.1.4', ai: '2.0.4' }
@@ -44,4 +48,25 @@ jobs:
                  -e "s|<spring-ai.version>2\\.0\\.4</spring-ai.version>|<spring-ai.version>$AI</spring-ai.version>|" pom.xml
           sed -n '/<parent>/,/<\/parent>/p' pom.xml | grep -F "<version>$BOOT</version>"
           grep -F "<spring-ai.version>$AI</spring-ai.version>" pom.xml
-      - run: mvn -B -ntp -DfailIfNoTests=true verify
+      - if: runner.os == 'Linux'
+        run: mvn -B -ntp -DfailIfNoTests=true verify
+      - name: Check out the stdio server
+        if: runner.os == 'Windows'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: leejongyoung/egovframe-mcp-check
+          ref: 6bb314d58dfc1d850ffca65f0b8cfdae4dcf1e9a
+          path: check-fixture
+          persist-credentials: false
+      - if: runner.os == 'Windows'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: check-fixture/.nvmrc
+      - name: Build the pinned stdio server
+        if: runner.os == 'Windows'
+        run: npm ci --prefix check-fixture --no-audit --no-fund
+      - name: Test Windows cmd /c npx reconnect and process exit
+        if: runner.os == 'Windows'
+        env:
+          JAVA_TOOL_OPTIONS: -Dfile.encoding=UTF-8
+        run: mvn -B -ntp -Dtest=EgovMcpStdioDisconnectTest,EgovMcpNpxIT -DfailIfNoTests=true verify
