@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.function.Consumer;
 
 import com.example.client.dto.ServerStatusDto;
 import tools.jackson.core.JacksonException;
@@ -451,26 +452,22 @@ public class EgovMcpServerRegistry implements SmartLifecycle {
     /**
      * stdio 서버 클라이언트 생성.
      *
-     * StdioClientTransport가 프로세스 생명주기를 내부에서 관리하므로
-     * ServerRuntime.process는 사용하지 않는다.
-     * 프로세스 종료는 McpAsyncClient.close() → transport.closeGracefully()로 처리된다.
-     *
-     * Windows에서 npx 같은 .cmd 파일 실행 시 command를 "cmd", args 첫 번째를 "/c"로 지정할 것.
+     * Windows에서 npx 같은 .cmd 파일은 cmd /c로 실행합니다.
      */
     private McpAsyncClient createStdioClient(String name, ServerConfig config,
                                               ServerRuntime runtime) {
         // 변환은 Spring AI 가 해 준다. command/args/env 를 직접 만들던 코드를 대체한 것.
         ServerParameters params = config.stdioParams.toServerParameters();
 
-        var transport = java.io.File.separatorChar == '\\'
-                ? new EgovWindowsStdioClientTransport(params, jsonMapper)
-                : new StdioClientTransport(params, jsonMapper);
-        // 서버가 응답하지 않는 경우 stderr 로 확인할 수 있다.
-        transport.setStdErrorHandler(line -> {
+        Consumer<String> stderr = line -> {
             log.warn("[MCP-stdio][{}] stderr: {}", name, line);
             runtime.lastStdErr = line;
-        });
-
+        };
+        if (java.io.File.separatorChar == '\\') {
+            return wireAndBuild(name, McpClient.async(new EgovWindowsStdioClientTransport(params, jsonMapper, stderr)));
+        }
+        var transport = new StdioClientTransport(params, jsonMapper);
+        transport.setStdErrorHandler(stderr);
         return wireAndBuild(name, McpClient.async(transport));
     }
 
