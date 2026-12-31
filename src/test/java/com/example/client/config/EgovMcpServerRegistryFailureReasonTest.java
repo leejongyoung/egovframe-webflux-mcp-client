@@ -148,6 +148,20 @@ class EgovMcpServerRegistryFailureReasonTest {
         assertThat(runtime.lastError).isEqualTo("서버 응답 없음: 속 사유");
     }
 
+    @Test
+    @DisplayName("종료 뒤에 실행된 초기 연결 작업은 끊긴 서버에 다시 접속하지 않습니다")
+    void delayedStartupDoesNotReconnectAfterStop() {
+        EgovMcpServerRegistry registry = registryFor(1);
+        registry.start();
+        registry.stop();
+
+        registry.tryConnectAll();
+
+        ServerStatusDto status = registry.getServerStatus(SERVER_NAME);
+        assertThat(status.status()).isEqualTo("DISCONNECTED");
+        assertThat(status.lastError()).isNull();
+    }
+
     // helpers
 
     private DisposableServer stubServer(int status, byte[] body, String contentType) {

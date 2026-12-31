@@ -31,9 +31,11 @@ import org.springframework.ai.mcp.client.common.autoconfigure.properties.McpStre
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
+import reactor.core.publisher.Mono;
 import reactor.netty.http.client.HttpClient;
 
 /**
@@ -67,7 +69,7 @@ import reactor.netty.http.client.HttpClient;
  * 이벤트 루프에서 부르면 안 된다. boundedElastic 등으로 빼서 호출할 것.
  */
 @Slf4j
-public class EgovMcpServerRegistry {
+public class EgovMcpServerRegistry implements SmartLifecycle {
 
     public enum Status { DISCONNECTED, CONNECTED, FAILED }
 
@@ -107,6 +109,7 @@ public class EgovMcpServerRegistry {
 
     private final Map<String, ServerConfig> configs = new LinkedHashMap<>();
     private final Map<String, ServerRuntime> runtimes = new LinkedHashMap<>();
+    private volatile boolean running;
 
     private final ObjectProvider<WebClient.Builder> webClientBuilderProvider;
     private final JacksonMcpJsonMapper jsonMapper;
@@ -153,7 +156,11 @@ public class EgovMcpServerRegistry {
     public void tryConnectAll() {
         configs.keySet().forEach(name -> {
             try {
-                connect(name);
+                synchronized (this) {
+                    // 기동 작업이 스케줄러에서 대기하는 동안 종료될 수 있습니다.
+                    if (!running) return;
+                    connect(name);
+                }
             } catch (Exception e) {
                 log.warn("[MCP] '{}' 초기 연결 실패: {}", name, e.getMessage());
             }
@@ -217,13 +224,17 @@ public class EgovMcpServerRegistry {
 
         ServerRuntime runtime = runtimes.get(name);
         cleanupRuntime(runtime);
+        resetConnection(runtime);
+        log.info("[MCP] '{}' 연결 해제", name);
+    }
+
+    private static void resetConnection(ServerRuntime runtime) {
         runtime.status = Status.DISCONNECTED;
         runtime.lastError = null;
         runtime.authFailed = false;
         runtime.lastStdErr = null;
         runtime.tools = Collections.emptyList();
         runtime.restrictedAllowed = false;
-        log.info("[MCP] '{}' 연결 해제", name);
     }
 
     /** 전체 서버 상태 목록. */
@@ -330,15 +341,42 @@ public class EgovMcpServerRegistry {
         return !configs.isEmpty();
     }
 
-    /**
-     * 모든 서버 연결과 stdio 자식 프로세스 정리.
-     *
-     * 컨텍스트가 닫힐 때 Spring 이 부른다. EgovMcpOptionalConfig 의
-     * @Bean(destroyMethod = "shutdown"). 
-     * 중복 호출에 안전하다(cleanupRuntime 이 client 를 null 로 비운다).
-     */
-    public synchronized void shutdown() {
-        runtimes.forEach((name, runtime) -> cleanupRuntime(runtime));
+    @Override
+    public int getPhase() {
+        // 웹 요청 처리가 끝난 뒤, ReactorResourceFactory(phase 0)가 닫히기 전에 세션을 정리합니다.
+        return 1;
+    }
+
+    @Override
+    public void start() {
+        running = true;
+    }
+
+    @Override
+    public boolean isRunning() {
+        return running;
+    }
+
+    @Override
+    public boolean isPauseable() {
+        return false;
+    }
+
+    @Override
+    public void stop() {
+        List<Mono<Void>> pending = new ArrayList<>();
+        synchronized (this) {
+            running = false;
+            for (ServerRuntime runtime : runtimes.values()) {
+                if (runtime.client != null) {
+                    pending.add(runtime.client.closeGracefully());
+                    runtime.client = null;
+                    resetConnection(runtime);
+                }
+            }
+        }
+        // close()는 DELETE를 비동기로 시작할 뿐입니다. 여러 서버의 대기 시간을 합산하지 않습니다.
+        Mono.whenDelayError(pending).block(Duration.ofSeconds(5));
         log.info("[MCP] 모든 서버 연결 종료 완료");
     }
 

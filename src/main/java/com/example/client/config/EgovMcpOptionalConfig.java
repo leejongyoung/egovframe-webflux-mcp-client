@@ -56,10 +56,7 @@ public class EgovMcpOptionalConfig {
     @Value("${app.mcp-api-key:}")
     private String mcpApiKey;
 
-    /**
-     * 종료 정리는 `destroyMethod` 로 Spring 에 맡긴다.
-     */
-    @Bean(destroyMethod = "shutdown")
+    @Bean
     public EgovMcpServerRegistry mcpServerRegistry(
             McpStreamableHttpClientProperties httpProperties,
             McpStdioClientProperties stdioProperties,
